@@ -4,7 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { ZoodexClient } from "./client.js";
 import { Session } from "./session.js";
-import { registerAuthTools } from "./tools/auth.js";
+import { enableAutoRelogin, registerAuthTools } from "./tools/auth.js";
 import { registerCartTools } from "./tools/cart.js";
 import { registerCheckoutTools } from "./tools/checkout.js";
 import { registerDealTools } from "./tools/deals.js";
@@ -17,7 +17,7 @@ import { registerScoringTools } from "./tools/scoring.js";
 import { registerMarketTools } from "./tools/market.js";
 import { registerGroceryTools } from "./tools/grocery.js";
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 
 const INSTRUCTIONS = `Zoodex is an Iranian food & grocery delivery app. These tools talk to the real Zoodex API on the user's behalf.
 
@@ -28,7 +28,7 @@ Typical flow:
    Shopping list (e.g. from a photo): zoodex_grocery_item_options per item (brands & sizes) -> user picks -> zoodex_grocery_plan (nearest store with everything; add_to_cart=true after the user agrees).
    Pre-order: zoodex_preorder_times then zoodex_cart_set_preorder (day + time, or asap). Vendors with pre_order_required need a slot before checkout.
 3. Cart: zoodex_cart_set_item (variety_id + absolute quantity), zoodex_cart_view, zoodex_vendor_coupons / zoodex_select_coupon.
-4. Login when needed: zoodex_login_start (SMS code) -> zoodex_login_verify. Tokens are stored locally and refreshed automatically.
+4. Login when needed: zoodex_login_password (mobile + password; saves the password in the OS keychain and logs back in automatically, keeping the user logged in), or zoodex_login_start (SMS code) -> zoodex_login_verify. zoodex_set_password sets/resets a password via SMS code. Tokens are refreshed automatically.
 5. Checkout: zoodex_checkout_options -> zoodex_place_order confirm=false (preview) -> user confirms -> confirm=true. Give the user bank_url for online payment, then zoodex_payment_status.
 6. Fair food scoring: zoodex_taste_profile (action='rebuild' learns from order history) then zoodex_score_foods (query / vendor / deals) for a 0-100 score with a breakdown.
 7. Wallet: zoodex_wallet, zoodex_increase_credit (returns bank_url). Orders: zoodex_orders, zoodex_order_details, zoodex_reorder, zoodex_rate_order.
@@ -42,6 +42,7 @@ async function main() {
   const ctx: Ctx = { server, client, session };
 
   registerAuthTools(ctx);
+  enableAutoRelogin(ctx);
   registerLocationTools(ctx);
   registerDiscoveryTools(ctx);
   registerDealTools(ctx);

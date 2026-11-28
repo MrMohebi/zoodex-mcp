@@ -33,6 +33,8 @@ export interface SessionData {
   /** Address used for delivery at checkout. */
   addressId?: number;
   user?: SessionUser;
+  /** Password saved in the OS credential store for automatic re-login (the password itself is never stored here). */
+  rememberedLogin?: { mobile: string; store: "keychain" | "secret-service" | "file"; since: string };
   /** Last login step, so verify can be called without repeating the mobile number. */
   pendingLogin?: { mobile: string; isNew: boolean; codeLength?: number; at: string };
   updatedAt?: string;
@@ -81,9 +83,16 @@ export class Session {
     this.update({ accessToken, refreshToken: refreshToken ?? this.data.refreshToken });
   }
 
-  logout(): void {
-    const { city, location } = this.data;
-    this.data = { city, location };
+  /** Full logout (user action). Pass keepRemembered to keep the saved-password link. */
+  logout(keepRemembered = false): void {
+    const { city, location, rememberedLogin } = this.data;
+    this.data = { city, location, ...(keepRemembered && rememberedLogin ? { rememberedLogin } : {}) };
+    this.save();
+  }
+
+  /** Tokens are no longer valid: drop them but keep the account, address and saved login for re-login. */
+  clearTokens(): void {
+    this.data = { ...this.data, accessToken: undefined, refreshToken: undefined, cartToken: undefined };
     this.save();
   }
 

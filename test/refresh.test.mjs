@@ -18,6 +18,14 @@ const server = http.createServer((req, res) => {
   req.on("end", () => {
     const url = new URL(req.url, "http://x");
     const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
+    if (url.pathname === "/api/v3/login") {
+      const b = JSON.parse(body || "{}");
+      if (b.mobile !== "09120000000" || b.password !== "s3cret") return send(422, { message: ["رمز عبور اشتباه است"] });
+      const access = jwt(3600);
+      state.valid.add(access);
+      state.passwordLogins = (state.passwordLogins ?? 0) + 1;
+      return send(200, { status: 1, data: { access_token: access, refresh_token: "R-pw", identity: { mobile: b.mobile, full_name: "Test", cart_token: "cart-pw" } } });
+    }
     if (url.pathname === "/api/v1/login") {
       state.refreshCalls++;
       const b = JSON.parse(body || "{}");
@@ -101,6 +109,49 @@ test("query uses qs bracket encoding like the web app", async () => {
   const client = new ZoodexClient(session);
   await client.get("v3/q", { auth: "required", query: { filters: { 0: { type: "off", value: 1 } }, skip: undefined, n: null } });
   assert.equal(decodeURIComponent(state.seen.at(-1).query), "?filters[0][type]=off&filters[0][value]=1");
+});
+
+test("dead refresh token: logs back in with the saved password and replays the request", async () => {
+  const { enableAutoRelogin } = await import("../dist/tools/auth.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zmcp-"));
+  const session = new Session(path.join(dir, "s.json"));
+  // Use the file store in tests so nothing touches the real OS keychain.
+  fs.writeFileSync(path.join(dir, "credentials.json"), JSON.stringify({ "09120000000": Buffer.from("s3cret").toString("base64") }));
+  session.update({ user: { mobile: "09120000000" }, rememberedLogin: { mobile: "09120000000", store: "file", since: "x" } });
+  session.setTokens("stale", "revoked");
+  const client = new ZoodexClient(session);
+  enableAutoRelogin({ client, session });
+  const before = state.passwordLogins ?? 0;
+  const res = await client.post("v3/order-cart/product", { q: 1 }, { auth: "required" });
+  assert.deepEqual(res.body, { q: 1 }, "original POST replayed");
+  assert.equal((state.passwordLogins ?? 0) - before, 1);
+  assert.equal(session.state.refreshToken, "R-pw");
+  assert.equal(session.state.cartToken, "cart-pw");
+  assert.ok(session.state.rememberedLogin, "saved login kept");
+});
+
+test("logged out but password saved: a required-auth call logs in first", async () => {
+  const { enableAutoRelogin } = await import("../dist/tools/auth.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zmcp-"));
+  const session = new Session(path.join(dir, "s.json"));
+  fs.writeFileSync(path.join(dir, "credentials.json"), JSON.stringify({ "09120000000": Buffer.from("s3cret").toString("base64") }));
+  session.update({ rememberedLogin: { mobile: "09120000000", store: "file", since: "x" } });
+  const client = new ZoodexClient(session);
+  enableAutoRelogin({ client, session });
+  const res = await client.get("v3/users/identity", { auth: "required" });
+  assert.equal(res.ok, true);
+  assert.equal(session.isLoggedIn, true);
+});
+
+test("wrong saved password: clear not-logged-in error, no loop", async () => {
+  const { enableAutoRelogin } = await import("../dist/tools/auth.js");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zmcp-"));
+  const session = new Session(path.join(dir, "s.json"));
+  fs.writeFileSync(path.join(dir, "credentials.json"), JSON.stringify({ "09120000000": Buffer.from("old-password").toString("base64") }));
+  session.update({ rememberedLogin: { mobile: "09120000000", store: "file", since: "x" } });
+  const client = new ZoodexClient(session);
+  enableAutoRelogin({ client, session });
+  await assert.rejects(client.get("v3/users/identity", { auth: "required" }), /not logged in/i);
 });
 
 test.after(() => server.close());

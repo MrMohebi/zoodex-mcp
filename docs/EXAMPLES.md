@@ -17,6 +17,8 @@ Prices are always in **toman**.
 - "Which cities does Zoodex cover? Set mine to Kerman."
 - "I'm at Azadi Square in Kerman, use that as my location."
 - "Log me in with 0912xxxxxxx." *(Claude asks you for the SMS code.)*
+- "Log in with my password and keep me logged in." *(Type the password in the chat. It's saved in your keychain.)*
+- "I don't have a password yet. Set one for my account." *(An SMS code is sent first.)*
 - "Am I logged in? When does my token expire?"
 - "Use my saved Home address for delivery."
 
@@ -183,6 +185,32 @@ To use your existing browser login instead, open DevTools on zoodex.ir and copy 
 ```jsonc
 // tool: zoodex_set_tokens
 { "access_token": "eyJ0eXAiOiJKV1Qi…", "refresh_token": "def50200…" }
+```
+
+### 2b. Log in with a password and stay logged in
+
+```jsonc
+// tool: zoodex_login_password: the user typed the password in the chat
+{ "mobile": "09121234567", "password": "…", "remember": true }
+```
+
+```json
+{ "logged_in": true, "full_name": "…", "stay_logged_in": "On: password saved in macOS Keychain (item 'zoodex-mcp'). Expired sessions are renewed automatically." }
+```
+
+From then on, if the refresh token is expired or revoked, the server logs in again with the saved password and retries the
+request, so you don't have to log in again. `zoodex_session` shows `stay_logged_in`, and `zoodex_logout` deletes the saved password.
+
+No password yet? Set one with an SMS code:
+
+```jsonc
+// tool: zoodex_set_password
+{ "action": "send_code" }
+```
+
+```jsonc
+// tool: zoodex_set_password
+{ "action": "set", "code": "12345", "password": "…" }
 ```
 
 ### 3. From search to the cart
@@ -460,6 +488,8 @@ Then pass them through:
 - «زودکس تو چه شهرهایی هست؟ شهرم رو کرمان بذار.»
 - «من نزدیک میدان آزادی کرمانم، اینجا رو موقعیتم بذار.»
 - «با شماره ۰۹۱۲xxxxxxx وارد حسابم شو.» *(Claude کد پیامکی رو ازت می‌پرسه.)*
+- «با رمزم وارد شو و همیشه وارد بمون.» *(رمز رو تو چت بنویس. در Keychain ذخیره میشه.)*
+- «رمز ندارم، برای حسابم رمز بذار.»
 - «آدرس خونه‌ام رو برای ارسال انتخاب کن.»
 
 ### پیدا کردن غذا

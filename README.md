@@ -12,7 +12,7 @@ It calls the Zoodex REST API (`https://api.zoodex.ir/api/`), with the same heade
 
 - **Search**: food, products and vendors, with filters (discounted, Golden Off, specials, pickup, vendor type) and sorting (rating, newest, distance). Also browse vendor lists, read menus, search inside supermarkets, and see product details, reviews and pre-order slots.
 - **Best discounts**: `zoodex_find_best_deals` scans Food Party, pickup parties, discounted items, specials, cash back, Pack Land and Golden Off in one call. With an optional query it also searches for discounted products. It ranks the results by discount %, money saved, or final price. Personal discount codes, vendor coupons for your cart, store credit and discount-code checks are separate tools.
-- **Login**: SMS one-time code or password, with captcha support. You can also import an existing browser session. Items added to the cart while logged out are merged into your account when you log in.
+- **Login**: SMS one-time code, or **password**. With a password you can **stay logged in**: the password is saved in the OS keychain (macOS Keychain or the Linux system keyring, never in the session file). Whenever the session can't be refreshed, the server logs back in by itself and retries the request. You can also set or reset a password with an SMS code, use a captcha when asked, or import an existing browser session. Items added to the cart while logged out are merged into your account when you log in.
 - **Refresh tokens**: the access token is refreshed automatically shortly before it expires and whenever the API returns 401. Concurrent requests share one refresh, and the original request is replayed with its real method and body. If the refresh token is revoked, you get a clear "log in again" message.
 - **Supermarket ordering**: list nearby supermarkets, browse city-wide or per-store categories, search inside a store, and compare one item across all supermarkets by **price per kg or litre**. Results skip closed stores and show stock, units and minimum orders. Groceries go into the same cart as food.
 - **Shopping list → nearest store**: send a photo (or text) of your grocery list. Claude reads it, shows the different **brands and sizes** for each item with prices and the nearest store that has each one, then orders your choices from the **nearest supermarket that has everything in stock**. It splits across the fewest nearby stores only if it must, and checks stock and minimum orders.
@@ -81,7 +81,7 @@ Then point your client at `node /path/to/zoodex-mcp/dist/index.js`.
 1. **Location**: "set my city to Kerman" / "I'm at Azadi Square". This uses `zoodex_set_city`, `zoodex_search_place` and `zoodex_set_location`.
 2. **Find food**: "what are the best food deals right now?" or "cheapest burger with a discount".
 3. **Cart**: "add 2 of the first one". Browsing and the cart work without logging in.
-4. **Log in**: "log me in with 0912xxxxxxx". An SMS code is sent; tell Claude the code.
+4. **Log in**: "log me in with 0912xxxxxxx". An SMS code is sent; tell Claude the code. Or "log in with my password" and type it in the chat: it's saved in your keychain and you stay logged in.
 5. **Checkout**: "check out with online payment to my home address". You see a preview and confirm, then you get a payment link.
 6. **Wallet**: "add 200,000 toman to my Zoodex wallet". You get a payment link.
 
@@ -128,10 +128,12 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | `zoodex_login_start` | Send an SMS code (or start password login) for a mobile number |
 | `zoodex_get_captcha` | Get a captcha image when login asks for one |
 | `zoodex_login_verify` | Verify the code or password and store tokens |
+| `zoodex_login_password` | Log in with mobile + password in one step, and stay logged in (password saved in the OS keychain for automatic re-login) |
+| `zoodex_set_password` | Set or reset the account password with an SMS code |
 | `zoodex_session` | Login state, token expiry, city, location, address, cart |
 | `zoodex_refresh_token` | Force a token refresh (normally automatic) |
 | `zoodex_set_tokens` | Import tokens from a browser session |
-| `zoodex_logout` | Forget tokens and cart |
+| `zoodex_logout` | Forget tokens, cart and the saved password (`keep_password` to keep it) |
 | `zoodex_profile` | Identity and profile |
 | **Location & addresses** | |
 | `zoodex_list_cities` / `zoodex_set_city` | Cities and city selection |
@@ -299,6 +301,7 @@ The full formula and the reasoning behind it are in [docs/SCORING.md](docs/SCORI
 
 - The server never pays on its own. Orders need an explicit `confirm=true` after a preview. Online payments and wallet top-ups only return a bank link, and you complete the payment in your browser.
 - Tokens are stored only on your machine, in `~/.zoodex-mcp/session.json` (file mode `0600`). Delete the file or call `zoodex_logout` to sign out.
+- A saved password (`zoodex_login_password`) goes into the **OS credential store**: the macOS Keychain item `zoodex-mcp`, or the system keyring on Linux. It is never written to the session file. Only on systems without a keychain does it fall back to `~/.zoodex-mcp/credentials.json` (mode `0600`), and the tool says so. It is used only to log back in to Zoodex. `zoodex_logout` deletes it.
 
 ## Development
 

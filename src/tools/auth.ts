@@ -1,6 +1,83 @@
+import path from "node:path";
 import { z } from "zod";
+import { extractMessage } from "../client.js";
+import { deletePassword, loadPassword, savePassword, storeDescription } from "../credentials.js";
 import { address } from "../format.js";
 import { type Ctx, defineTool, DESTRUCTIVE, normalizeMobile, RawContent, READ_ONLY, toLatinDigits, WRITE } from "./helpers.js";
+
+/** Store tokens + account after any successful login (SMS code, password or automatic re-login). */
+export function applyLogin(ctx: Ctx, res: any, mobile: string) {
+  const { session } = ctx;
+  const data = res?.data ?? res;
+  if (!data?.access_token) throw new Error(`Login failed: ${extractMessage(res) ?? "no token returned"}`);
+  const identity = data.identity ?? {};
+  session.update({
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    cartToken: identity.cart_token ?? session.state.cartToken,
+    guestCartToken: undefined,
+    pendingLogin: undefined,
+    user: { mobile: identity.mobile ?? mobile, full_name: identity.full_name ?? session.state.user?.full_name, default_address_id: identity.default_address_id },
+    addressId: session.state.addressId ?? identity.default_address_id ?? undefined,
+  });
+  if (identity.default_address?.latitude && !session.state.location) {
+    session.update({ location: { latitude: String(identity.default_address.latitude), longitude: String(identity.default_address.longitude), label: identity.default_address.title } });
+  }
+  return identity;
+}
+
+/** Log in with mobile + password (POST v3/login, same as the web app's password mode). */
+export async function passwordLogin(ctx: Ctx, mobile: string, password: string) {
+  const res: any = await ctx.client.post("v3/login", {
+    mobile,
+    password,
+    card_token: ctx.session.state.guestCartToken ?? null,
+    invitation_code: null,
+  });
+  return applyLogin(ctx, res, mobile);
+}
+
+/** Save the password in the OS credential store and remember that auto re-login is on. */
+export function rememberPassword(ctx: Ctx, mobile: string, password: string) {
+  const store = savePassword(path.dirname(ctx.session.file), mobile, password);
+  ctx.session.update({ rememberedLogin: { mobile, store, since: new Date().toISOString() } });
+  return store;
+}
+
+export function forgetPassword(ctx: Ctx) {
+  const r = ctx.session.state.rememberedLogin;
+  if (r) deletePassword(path.dirname(ctx.session.file), r.mobile, r.store);
+  ctx.session.update({ rememberedLogin: undefined });
+  return !!r;
+}
+
+/** Registered on the client: log back in with the saved password when tokens can't be refreshed. */
+export function enableAutoRelogin(ctx: Ctx) {
+  ctx.client.setRelogin(async () => {
+    const r = ctx.session.state.rememberedLogin;
+    if (!r) return false;
+    const pw = loadPassword(path.dirname(ctx.session.file), r.mobile, r.store);
+    if (!pw) return false;
+    try {
+      await passwordLogin(ctx, r.mobile, pw);
+      return true;
+    } catch {
+      // Password changed elsewhere, captcha required, network...: report "not logged in" and let the user log in again.
+      return false;
+    }
+  });
+}
+
+const loginResult = (ctx: Ctx, identity: any, mobile: string, extra: Record<string, unknown> = {}) => ({
+  logged_in: true,
+  mobile: identity.mobile ?? mobile,
+  full_name: identity.full_name || null,
+  needs_name: !identity.full_name,
+  default_address: identity.default_address ? address(identity.default_address) : null,
+  token_expires_at: ctx.client.tokenExpiry()?.toISOString() ?? null,
+  ...extra,
+  note: identity.full_name ? undefined : "The account has no name yet. Zoodex requires a name before placing an order (set it in the app's profile page).",
+});
 
 export function registerAuthTools(ctx: Ctx) {
   const { client, session } = ctx;
@@ -80,10 +157,11 @@ export function registerAuthTools(ctx: Ctx) {
         password: z.string().optional().describe("Account password (when zoodex_login_start used method='password')."),
         mobile: z.string().optional().describe("Mobile number. Defaults to the one used in zoodex_login_start."),
         invitation_code: z.string().optional().describe("Invitation code for new users, if any."),
+        remember_password: z.boolean().default(true).describe("With a password: save it in the OS keychain so the server can log back in by itself and keep you logged in."),
       },
       annotations: WRITE,
     },
-    async ({ code, password, mobile, invitation_code }) => {
+    async ({ code, password, mobile, invitation_code, remember_password }) => {
       if (!code && !password) throw new Error("Provide either `code` (SMS) or `password`.");
       const m = mobile ? normalizeMobile(mobile) : session.state.pendingLogin?.mobile;
       if (!m) throw new Error("No mobile number. Call zoodex_login_start first or pass `mobile`.");
@@ -96,30 +174,83 @@ export function registerAuthTools(ctx: Ctx) {
       else body.password = password;
 
       const res: any = await client.post("v3/login", body);
-      const data = res?.data ?? res;
-      if (!data?.access_token) throw new Error(`Login failed: ${res?.message ?? "no token returned"}`);
-      const identity = data.identity ?? {};
-      session.update({
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token,
-        cartToken: identity.cart_token ?? session.state.cartToken,
-        guestCartToken: undefined,
-        pendingLogin: undefined,
-        user: { mobile: identity.mobile ?? m, full_name: identity.full_name, default_address_id: identity.default_address_id },
-        addressId: session.state.addressId ?? identity.default_address_id ?? undefined,
-      });
-      if (identity.default_address?.latitude && !session.state.location) {
-        session.update({ location: { latitude: String(identity.default_address.latitude), longitude: String(identity.default_address.longitude), label: identity.default_address.title } });
+      const identity = applyLogin(ctx, res, m);
+      const store = password && remember_password ? rememberPassword(ctx, m, password) : undefined;
+      return loginResult(ctx, identity, m, store ? { stay_logged_in: `Password saved in ${storeDescription[store]}; the server logs back in automatically when needed.` } : {});
+    },
+  );
+
+  defineTool(
+    ctx,
+    "zoodex_login_password",
+    {
+      title: "Log in with password (stay logged in)",
+      description:
+        "Log in with mobile number + password in one step (no SMS). Ask the user for the password in the chat. " +
+        "By default the password is saved in the OS keychain (macOS Keychain / system keyring, never in the session file), and from then on the " +
+        "server logs back in by itself whenever the tokens expire or are revoked, so the user stays logged in. " +
+        "If the account has no password yet, use zoodex_set_password.",
+      input: {
+        mobile: z.string().optional().describe("Iranian mobile number. Defaults to the last one used."),
+        password: z.string().min(1).describe("The account password, as the user typed it."),
+        remember: z.boolean().default(true).describe("Save the password for automatic re-login (keeps the user logged in)."),
+      },
+      annotations: WRITE,
+    },
+    async ({ mobile, password, remember }) => {
+      const m = mobile ? normalizeMobile(mobile) : (session.state.rememberedLogin?.mobile ?? session.state.user?.mobile ?? session.state.pendingLogin?.mobile);
+      if (!m) throw new Error("Which mobile number? Pass `mobile`.");
+      let identity: any;
+      try {
+        identity = await passwordLogin(ctx, m, password);
+      } catch (e: any) {
+        throw new Error(`${e?.message ?? e} If the account has no password (or it was forgotten), use zoodex_set_password to set one with an SMS code.`);
       }
-      return {
-        logged_in: true,
-        mobile: identity.mobile ?? m,
-        full_name: identity.full_name || null,
-        needs_name: !identity.full_name,
-        default_address: identity.default_address ? address(identity.default_address) : null,
-        token_expires_at: client.tokenExpiry()?.toISOString() ?? null,
-        note: identity.full_name ? undefined : "The account has no name yet. Zoodex requires a name before placing an order (set it in the app's profile page).",
-      };
+      const store = remember ? rememberPassword(ctx, m, password) : undefined;
+      if (!remember) forgetPassword(ctx);
+      return loginResult(ctx, identity, m, {
+        stay_logged_in: store ? `On: password saved in ${storeDescription[store]}. Expired sessions are renewed automatically.` : "Off: you'll need to log in again when the session expires.",
+      });
+    },
+  );
+
+  defineTool(
+    ctx,
+    "zoodex_set_password",
+    {
+      title: "Set or reset password",
+      description:
+        "Set a password for the account (or reset a forgotten one) with an SMS code. Step 1: action='send_code' sends the code. " +
+        "Step 2: action='set' with the code and the new password; then the server logs in with it and (by default) remembers it to keep the user logged in.",
+      input: {
+        action: z.enum(["send_code", "set"]),
+        mobile: z.string().optional(),
+        code: z.string().optional().describe("set: the SMS code."),
+        password: z.string().min(6).optional().describe("set: the new password (at least 6 characters)."),
+        remember: z.boolean().default(true),
+      },
+      annotations: WRITE,
+    },
+    async ({ action, mobile, code, password, remember }) => {
+      const m = mobile ? normalizeMobile(mobile) : (session.state.user?.mobile ?? session.state.pendingLogin?.mobile ?? session.state.rememberedLogin?.mobile);
+      if (!m) throw new Error("Which mobile number? Pass `mobile`.");
+      if (action === "send_code") {
+        const res: any = await client.get("v3/password/edit", { auth: "optional", query: { mobile: m } });
+        return { mobile: m, code_sent: true, message: extractMessage(res) ?? res?.message, next_step: "Ask the user for the SMS code and the new password, then call zoodex_set_password with action='set'." };
+      }
+      if (!code || !password) throw new Error("action='set' needs `code` and `password`.");
+      const res: any = await client.post(
+        "v3/password/edit",
+        { mobile: m, password, password_confirmation: password, code: toLatinDigits(code).trim() },
+        { auth: "optional" },
+      );
+      const identity = await passwordLogin(ctx, m, password);
+      const store = remember ? rememberPassword(ctx, m, password) : undefined;
+      return loginResult(ctx, identity, m, {
+        password_set: true,
+        message: extractMessage(res) ?? res?.message,
+        stay_logged_in: store ? `On: password saved in ${storeDescription[store]}.` : "Off.",
+      });
     },
   );
 
@@ -141,6 +272,7 @@ export function registerAuthTools(ctx: Ctx) {
         access_token_expires_at: exp?.toISOString() ?? (session.isLoggedIn ? "unknown (not a JWT)" : null),
         access_token_expired: exp ? exp.getTime() < Date.now() : null,
         has_refresh_token: !!s.refreshToken,
+        stay_logged_in: s.rememberedLogin ? { on: true, mobile: s.rememberedLogin.mobile, stored_in: storeDescription[s.rememberedLogin.store], since: s.rememberedLogin.since } : { on: false, how: "zoodex_login_password (saves the password for automatic re-login)" },
         city: s.city,
         location: s.location ?? null,
         delivery_address_id: s.addressId ?? null,
@@ -198,13 +330,14 @@ export function registerAuthTools(ctx: Ctx) {
     "zoodex_logout",
     {
       title: "Log out",
-      description: "Forget the stored tokens and cart token. City and location are kept.",
-      input: {},
+      description: "Log out: forget the tokens and cart token (city and location are kept). Also deletes the saved password unless keep_password=true.",
+      input: { keep_password: z.boolean().default(false).describe("Keep the saved password (the server would log back in automatically on the next request).") },
       annotations: DESTRUCTIVE,
     },
-    async () => {
-      session.logout();
-      return { logged_out: true };
+    async ({ keep_password }) => {
+      const removed = keep_password ? false : forgetPassword(ctx);
+      session.logout(keep_password);
+      return { logged_out: true, saved_password_deleted: removed, ...(keep_password ? { note: "The saved password was kept: the next request that needs login will log back in automatically." } : {}) };
     },
   );
 

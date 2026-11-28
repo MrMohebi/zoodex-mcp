@@ -45,8 +45,27 @@ const REFRESH_LEEWAY_SECONDS = 120;
  */
 export class ZoodexClient {
   private refreshing: Promise<boolean> | null = null;
+  private relogging: Promise<boolean> | null = null;
+  private reloginFn?: () => Promise<boolean>;
 
   constructor(readonly session: Session) {}
+
+  /** Register a way to log in again without the user (saved password). Used when the refresh token is dead. */
+  setRelogin(fn: () => Promise<boolean>): void {
+    this.reloginFn = fn;
+  }
+
+  /** Log in again with the saved password, once at a time. */
+  relogin(): Promise<boolean> {
+    if (!this.reloginFn || !this.session.state.rememberedLogin) return Promise.resolve(false);
+    if (this.relogging) return this.relogging;
+    this.relogging = this.reloginFn()
+      .catch(() => false)
+      .finally(() => {
+        this.relogging = null;
+      });
+    return this.relogging;
+  }
 
   get(path: string, opts: Omit<RequestOptions, "body"> = {}) {
     return this.request("GET", path, opts);
@@ -63,7 +82,7 @@ export class ZoodexClient {
 
   async request<T = any>(method: HttpMethod, path: string, opts: RequestOptions = {}): Promise<T> {
     const auth = opts.auth ?? "none";
-    if (auth === "required" && !this.session.isLoggedIn) throw new NotLoggedInError();
+    if (auth === "required" && !this.session.isLoggedIn && !(await this.relogin())) throw new NotLoggedInError();
 
     if (auth !== "none" && this.session.isLoggedIn && this.tokenExpiresSoon()) {
       await this.refreshAccessToken();
@@ -74,13 +93,14 @@ export class ZoodexClient {
       return this.handle<T>(first, path);
     }
     if (!this.session.state.refreshToken) {
-      // Token rejected and nothing to refresh with: public endpoints still work anonymously.
+      // Token rejected and nothing to refresh with: try the saved password, else public endpoints work anonymously.
+      if (await this.relogin()) return this.handle<T>(await this.send(method, path, opts, auth), path);
       if (auth === "optional") return this.handle<T>(await this.send(method, path, opts, "none"), path);
       return this.handle<T>(first, path);
     }
 
-    // Access token rejected: refresh once and replay the same request.
-    const refreshed = await this.refreshAccessToken();
+    // Access token rejected: refresh once (or log in again with the saved password) and replay the same request.
+    const refreshed = (await this.refreshAccessToken()) || (await this.relogin());
     if (!refreshed) {
       if (auth === "optional") {
         // Public endpoint: retry anonymously instead of failing.
@@ -116,7 +136,8 @@ export class ZoodexClient {
           "none",
         );
         if (!res.ok) {
-          if (res.status === 400 || res.status === 401) this.session.logout();
+          // Refresh token expired/revoked: drop the tokens but keep the account so a saved password can log back in.
+          if (res.status === 400 || res.status === 401) this.session.clearTokens();
           return false;
         }
         const json: any = await res.json().catch(() => ({}));
