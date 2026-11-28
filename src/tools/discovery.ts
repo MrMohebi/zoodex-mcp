@@ -171,7 +171,9 @@ export function registerDiscoveryTools(ctx: Ctx) {
       ]);
       return {
         vendor: stripNoise(info),
-        delivery_fee_toman: delivery && typeof delivery.price === "number" ? toToman(delivery.price) : undefined,
+        // The API answers price -1 when it can't quote delivery to this location right now.
+        delivery_fee_toman: delivery && typeof delivery.price === "number" && delivery.price >= 0 ? toToman(delivery.price) : null,
+        delivery_quote_available: !!delivery && typeof delivery.price === "number" && delivery.price >= 0,
         delivery_raw: delivery ?? undefined,
       };
     },
