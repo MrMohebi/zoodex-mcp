@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 (2026-11-28)
+
+- **One-step sign-in for the hosted server.** Add `https://zoodex.m17i.xyz/mcp` to ChatGPT, Claude, Claude Code or
+  Codex. The app opens a Zoodex sign-in page (SMS code or password) and stays logged in. There's no personal URL or
+  key to copy. It's built on Cloudflare's OAuth 2.1 provider: dynamic client registration and client ID metadata
+  documents, PKCE, and rotating refresh tokens that renew while in use (expiring after 90 days idle).
+- The per-user encryption key now lives only inside the OAuth grant, which is encrypted with the app's own access
+  token.
+- Personal-key URLs and header logins still work for clients without OAuth.
+- An end-to-end OAuth test against a local Worker and a mock Zoodex API (`npm run test:worker`).
+
 ## 0.7.0 (2026-11-28)
 
 First tagged release.

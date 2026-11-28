@@ -14,7 +14,7 @@ Prices are always in **toman**.
 
 ### Getting started
 
-- *(hosted server, first time)* "Log me in to Zoodex with my password." The answer includes your personal URL `https://zoodex.m17i.xyz/mcp/zx_…`. Put it in your client's MCP settings to stay logged in.
+- *(hosted server)* Add `https://zoodex.m17i.xyz/mcp` to your app. It opens the Zoodex sign-in page once, and after that you just ask: "What are the best deals right now?"
 
 - "Which cities does Zoodex cover? Set mine to Kerman."
 - "I'm at Azadi Square in Kerman, use that as my location."

@@ -1,9 +1,9 @@
 # Cloudflare Worker deployment of the Zoodex MCP server (remote MCP over Streamable HTTP).
-# Deploy: npm run worker:deploy   (no secrets needed; users log in through the MCP and get a personal key)
+# Deploy: npm run worker:deploy   (no secrets needed; users sign in to Zoodex via OAuth from their AI app)
 name = "zoodex-mcp"
 main = "src/worker.ts"
 compatibility_date = "2025-09-01"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 workers_dev = true
 
 routes = [{ pattern = "zoodex.m17i.xyz", custom_domain = true }]
@@ -12,6 +12,11 @@ routes = [{ pattern = "zoodex.m17i.xyz", custom_domain = true }]
 [[kv_namespaces]]
 binding = "ZOODEX_KV"
 id = "ea7995dbc84f4153b7cf984795d4cfd0"
+
+# OAuth clients, grants and tokens (stored by hash; props encrypted) for sign-in from ChatGPT / Claude / Codex.
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "0b48bbcee183445a88e0d0d715c213f1"
 
 [vars]
 ALLOW_HEADER_LOGIN = "true"

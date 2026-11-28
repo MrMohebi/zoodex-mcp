@@ -1,28 +1,31 @@
 /**
- * Cloudflare Worker entry: the Zoodex MCP server over Streamable HTTP, stateless per request.
+ * Cloudflare Worker entry: the Zoodex MCP server over Streamable HTTP (stateless per request).
  * No secrets have to be configured on the Worker.
  *
- * How users connect:
- *  1. Open https://<host>/mcp (no key) in any MCP client and log in with the normal tools
- *     (zoodex_login_password, or zoodex_login_start + zoodex_login_verify).
- *  2. On a successful login the Worker creates a random personal key and returns the personal URL
- *     https://<host>/mcp/<key>. The user keeps that key on their side (ChatGPT connector URL,
- *     Claude Code / Codex config, or an "X-Zoodex-Key" / "Authorization: Bearer" header).
- *  3. Every request carries the key. The Worker loads that user's state from KV, decrypts it with a
- *     key derived from the personal key, runs the tools (tokens are refreshed and rotated as needed)
- *     and saves the state back, encrypted. KV holds nothing readable without the user's key.
+ * How users connect (zero friction): add https://<host>/mcp to the client. The client discovers OAuth
+ * (RFC 9728 / 8414), registers itself (DCR or Client ID Metadata Document) and opens the Zoodex
+ * sign-in page (/authorize) in the browser. There the user enters their mobile number and an SMS code
+ * or password. Done: the client keeps and refreshes the OAuth token by itself.
  *
- * Optional: clients that can send headers may instead send X-Zoodex-Mobile + X-Zoodex-Password
- * (or Basic auth) on every request; the password then stays on the user's PC.
+ * What is stored: the user's Zoodex session (tokens, cart, location, taste profile, saved password)
+ * lives in ZOODEX_KV, AES-256-GCM encrypted with a random per-user key. That key exists only inside
+ * the OAuth grant's props, which the OAuth library encrypts with the user's own access token, so
+ * nothing in KV can be read without a token held by the user's client.
+ *
+ * Also supported, for clients without OAuth:
+ *  - personal key: /mcp/zx_..., "X-Zoodex-Key: zx_..." or "Authorization: Bearer zx_..."
+ *  - credentials sent with each request: X-Zoodex-Mobile + X-Zoodex-Password (or Basic auth)
  */
+import { OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ZoodexClient } from "./client.js";
 import { withHooks } from "./hooks.js";
 import { buildServer, VERSION } from "./server.js";
 import { Session } from "./session.js";
-import { passwordLogin } from "./tools/auth.js";
-import { normalizeMobile } from "./tools/helpers.js";
+import { applyLogin, passwordLogin, rememberPassword } from "./tools/auth.js";
+import { normalizeMobile, toLatinDigits } from "./tools/helpers.js";
 import { MemoryVfs, withVfs } from "./vfs.js";
+import { authErrorResponse, signInPage } from "./worker-signin.js";
 
 interface KV {
   get(key: string): Promise<string | null>;
@@ -32,6 +35,10 @@ interface KV {
 
 export interface Env {
   ZOODEX_KV: KV;
+  OAUTH_KV: KV;
+  OAUTH_PROVIDER: OAuthHelpers;
+  /** Public origin, e.g. https://zoodex.m17i.xyz (OAuth resource identifier). Defaults to the request origin. */
+  PUBLIC_URL?: string;
   /** "false" disables header logins (X-Zoodex-Mobile / X-Zoodex-Password). */
   ALLOW_HEADER_LOGIN?: string;
   ZOODEX_API_BASE?: string;
@@ -40,8 +47,9 @@ export interface Env {
 
 const SESSION_FILE = "/zoodex/session.json";
 /** Unused accounts expire after this long; every saved change extends it. */
-const STATE_TTL_SECONDS = 180 * 86_400;
+const STATE_TTL_SECONDS = 365 * 86_400;
 const KEY_PREFIX = "zx_";
+const SCOPE = "zoodex";
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
@@ -56,7 +64,7 @@ async function sha256Hex(s: string): Promise<string> {
   return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** AES-256-GCM key from a secret. The personal key is 256 random bits, so plain HKDF is enough; passwords get PBKDF2. */
+/** AES-256-GCM key from a secret. Random personal keys use HKDF; passwords get PBKDF2. */
 async function deriveKey(secret: string, salt: string, slow: boolean): Promise<CryptoKey> {
   const info = enc.encode(`zoodex-mcp:${salt}`);
   if (!slow) {
@@ -84,14 +92,23 @@ function json(status: number, body: unknown, headers: Record<string, string> = {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...headers } });
 }
 
+const newPersonalKey = () => KEY_PREFIX + b64url(crypto.getRandomValues(new Uint8Array(32)));
+
+function configureEnv(env: Env) {
+  // Configuration the shared server code reads from process.env.
+  process.env.ZOODEX_SESSION_FILE = SESSION_FILE;
+  process.env.ZOODEX_CREDENTIALS = "file";
+  process.env.ZOODEX_CREDENTIALS_LABEL = "your encrypted session on this server (only your app's access token can open it)";
+  if (env.ZOODEX_API_BASE) process.env.ZOODEX_API_BASE = env.ZOODEX_API_BASE;
+  if (env.ZOODEX_CITY) process.env.ZOODEX_CITY = env.ZOODEX_CITY;
+}
+
 // ---------------------------------------------------------------- accounts
 
 interface Account {
-  kind: "key" | "anonymous" | "password";
-  stateKey?: string;
-  key?: CryptoKey;
-  /** Personal key (only for new logins on anonymous requests, to hand back to the user). */
-  newKey?: string;
+  kind: "key" | "password";
+  stateKey: string;
+  key: CryptoKey;
   creds?: { mobile: string; password: string };
 }
 
@@ -100,14 +117,14 @@ async function keyAccount(personalKey: string): Promise<Account> {
   return { kind: "key", stateKey: `state:k:${id}`, key: await deriveKey(personalKey, id, false) };
 }
 
-async function resolveAccount(req: Request, url: URL, env: Env): Promise<Account | Response> {
+/** Personal-key and header logins (clients without OAuth). Returns null when the request carries neither. */
+async function legacyAccount(req: Request, url: URL, env: Env): Promise<Account | Response | null> {
   const seg = decodeURIComponent(url.pathname.replace(/^\/mcp\/?/, "").split("/")[0] ?? "");
   const auth = req.headers.get("authorization") ?? "";
   const personal = [seg, req.headers.get("x-zoodex-key") ?? "", auth.startsWith("Bearer ") ? auth.slice(7).trim() : "", url.searchParams.get("key") ?? ""].find((k) => k.startsWith(KEY_PREFIX));
   if (personal) return keyAccount(personal);
-  if (seg) return json(401, { error: "Unknown key in URL. Connect to /mcp without a key and log in to get a personal URL." });
+  if (seg) return json(404, { error: "Unknown path. Connect to /mcp: your client will open the Zoodex sign-in page." });
 
-  // Optional: credentials sent with each request.
   let mobile = req.headers.get("x-zoodex-mobile") ?? "";
   let password = req.headers.get("x-zoodex-password") ?? "";
   if ((!mobile || !password) && auth.startsWith("Basic ")) {
@@ -115,21 +132,173 @@ async function resolveAccount(req: Request, url: URL, env: Env): Promise<Account
     const i = raw.indexOf(":");
     if (i > 0) [mobile, password] = [raw.slice(0, i), raw.slice(i + 1)];
   }
-  if (mobile && password) {
-    if (env.ALLOW_HEADER_LOGIN === "false") return json(403, { error: "Header login is disabled on this server." });
-    let m: string;
+  if (!mobile || !password) return null;
+  if (env.ALLOW_HEADER_LOGIN === "false") return json(403, { error: "Header login is disabled on this server." });
+  let m: string;
+  try {
+    m = normalizeMobile(mobile);
+  } catch (e: any) {
+    return json(400, { error: e.message });
+  }
+  const id = await sha256Hex(`zoodex-mcp:mobile:${m}`);
+  return { kind: "password", stateKey: `state:p:${id}`, key: await deriveKey(`${m}:${password}`, id, true), creds: { mobile: m, password } };
+}
+
+// ---------------------------------------------------------------- MCP request
+
+async function handleMcp(req: Request, env: Env, account: Account): Promise<Response> {
+  if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  configureEnv(env);
+
+  let files: Record<string, { data: string; mtime: number }> = {};
+  const blob = await env.ZOODEX_KV.get(account.stateKey);
+  if (blob) {
     try {
-      m = normalizeMobile(mobile);
-    } catch (e: any) {
-      return json(400, { error: e.message });
+      files = await decryptJson(account.key, blob);
+    } catch {
+      if (account.kind === "key") return json(401, { error: "This session can't be opened any more. Reconnect the app to sign in again." });
+      // Password changed: start fresh; this request logs in with the new password.
     }
-    const id = await sha256Hex(`zoodex-mcp:mobile:${m}`);
-    return { kind: "password", stateKey: `state:p:${id}`, key: await deriveKey(`${m}:${password}`, id, true), creds: { mobile: m, password } };
+  } else if (account.kind === "key") {
+    return json(401, { error: "Session expired. Reconnect the app to sign in to Zoodex again." }, { "WWW-Authenticate": `Bearer error="invalid_token"` });
   }
 
-  // No key yet: browsing works; logging in creates a personal key.
-  const raw = crypto.getRandomValues(new Uint8Array(32));
-  return { kind: "anonymous", newKey: KEY_PREFIX + b64url(raw) };
+  const mem = new MemoryVfs(files);
+  const response = await withHooks({}, () =>
+    withVfs(mem, async () => {
+      const session = new Session(SESSION_FILE);
+      const client = new ZoodexClient(session);
+      const server = buildServer(session, client);
+      if (account.creds) {
+        const { mobile, password } = account.creds;
+        const ctx = { server, client, session };
+        client.setRelogin(async () => {
+          try {
+            await passwordLogin(ctx, mobile, password);
+            return true;
+          } catch {
+            return false;
+          }
+        });
+        if (!session.isLoggedIn) {
+          try {
+            await passwordLogin(ctx, mobile, password);
+          } catch (e: any) {
+            return json(401, { error: `Zoodex login failed for ${mobile}: ${e?.message ?? e}` });
+          }
+        }
+      }
+      const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+      await server.connect(transport);
+      const res = await transport.handleRequest(req);
+      await transport.close().catch(() => undefined);
+      return res;
+    }),
+  );
+  if (mem.dirty) await env.ZOODEX_KV.put(account.stateKey, await encryptJson(account.key, mem.files), { expirationTtl: STATE_TTL_SECONDS });
+  return response;
+}
+
+// ---------------------------------------------------------------- sign-in (/authorize)
+
+/** Zoodex login on the sign-in page; on success stores a fresh encrypted session and returns its key. */
+async function zoodexSignIn(env: Env, mobile: string, secret: { code?: string; password?: string }): Promise<{ personalKey: string; mobile: string }> {
+  configureEnv(env);
+  const mem = new MemoryVfs();
+  await withVfs(mem, async () => {
+    const session = new Session(SESSION_FILE);
+    const client = new ZoodexClient(session);
+    const ctx = { server: undefined as any, client, session };
+    if (secret.password) {
+      await passwordLogin(ctx, mobile, secret.password);
+      rememberPassword(ctx, mobile, secret.password); // inside the encrypted state: lets the server log back in
+    } else {
+      const res = await client.post("v3/login", { mobile, code: toLatinDigits(secret.code ?? "").trim(), card_token: null, invitation_code: null });
+      applyLogin(ctx, res, mobile);
+    }
+  });
+  const personalKey = newPersonalKey();
+  const acc = await keyAccount(personalKey);
+  await env.ZOODEX_KV.put(acc.stateKey, await encryptJson(acc.key, mem.files), { expirationTtl: STATE_TTL_SECONDS });
+  return { personalKey, mobile };
+}
+
+async function sendCode(env: Env, mobile: string) {
+  configureEnv(env);
+  await withVfs(new MemoryVfs(), async () => {
+    const client = new ZoodexClient(new Session(SESSION_FILE));
+    await client.post("v3/login/check", { mobile }, { query: { need_sms: 1 } });
+  });
+}
+
+async function authorize(req: Request, env: Env): Promise<Response> {
+  const oauth = env.OAUTH_PROVIDER;
+  try {
+    const authRequest = await oauth.parseAuthRequest(req);
+    const details = await oauth.describeConsent(authRequest);
+    if (req.method === "GET") {
+      const consent = await oauth.beginConsent(authRequest);
+      consent.headers.set("Content-Type", "text/html; charset=utf-8");
+      return new Response(signInPage({ details, handle: consent.handle, step: "mobile" }), { headers: consent.headers });
+    }
+    if (req.method !== "POST") return new Response(null, { status: 405 });
+
+    const form = await req.formData();
+    const handle = String(form.get("handle") ?? "");
+    const action = String(form.get("action") ?? "");
+    const rawMobile = String(form.get("mobile") ?? "");
+    const page = (step: "mobile" | "code" | "password", extra: { mobile?: string; error?: string; info?: string } = {}) =>
+      new Response(signInPage({ details, handle, step, ...extra }), { headers: { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "DENY", "Cache-Control": "no-store" } });
+
+    if (action === "deny") {
+      const denied = await oauth.denyConsent(req, handle);
+      return new Response(null, { status: 302, headers: denied.headers });
+    }
+
+    let mobile = "";
+    if (rawMobile) {
+      try {
+        mobile = normalizeMobile(rawMobile);
+      } catch (e: any) {
+        return page("mobile", { error: e.message });
+      }
+    }
+
+    if (action === "use_password") return page("password", { mobile: mobile || undefined });
+    if (action === "send_code") {
+      if (!mobile) return page("mobile", { error: "Enter your mobile number. · شماره موبایل رو وارد کن." });
+      try {
+        await sendCode(env, mobile);
+      } catch (e: any) {
+        return page("mobile", { mobile, error: `Couldn't send the code: ${e?.message ?? e}. You can use your password instead.` });
+      }
+      return page("code", { mobile });
+    }
+    if (action === "verify") {
+      const code = String(form.get("code") ?? "");
+      const password = String(form.get("password") ?? "");
+      if (!mobile) return page("mobile", { error: "Enter your mobile number." });
+      let signedIn: { personalKey: string; mobile: string };
+      try {
+        signedIn = await zoodexSignIn(env, mobile, password ? { password } : { code });
+      } catch (e: any) {
+        return page(password ? "password" : "code", { mobile, error: `Zoodex didn't accept that: ${e?.message ?? e}` });
+      }
+      const approved = await oauth.approveConsent(req, handle, { scope: authRequest.scope.length ? authRequest.scope : [SCOPE] });
+      const { redirectTo } = await oauth.completeAuthorization({
+        request: approved.request,
+        userId: await sha256Hex(`zoodex-mcp:mobile:${signedIn.mobile}`),
+        metadata: { mobile_hint: `${signedIn.mobile.slice(0, 4)}***${signedIn.mobile.slice(-4)}` },
+        scope: approved.request.scope.length ? approved.request.scope : [SCOPE],
+        props: { personalKey: signedIn.personalKey },
+      });
+      approved.headers.set("Location", redirectTo);
+      return new Response(null, { status: 302, headers: approved.headers });
+    }
+    return page("mobile");
+  } catch (e) {
+    return authErrorResponse(e);
+  }
 }
 
 // ---------------------------------------------------------------- landing page
@@ -144,117 +313,73 @@ pre{background:var(--card);padding:14px;border-radius:10px;overflow-x:auto;font-
 </style></head><body><main>
 <h1>Zoodex MCP</h1>
 <p>MCP server for <a href="https://zoodex.ir">Zoodex</a>: food &amp; grocery search, best deals, cart, checkout, wallet, orders, shopping-list photos and fair food scores. Version ${VERSION}.</p>
-<h2>Connect in 2 steps</h2>
-<ol>
-<li>Add <code>https://${host}/mcp</code> to your client and ask it to <b>log you in to Zoodex</b> (password or SMS code).</li>
-<li>The login answer contains your <b>personal URL</b> <code>https://${host}/mcp/zx_…</code>. Replace the first URL with it. That's it: you stay logged in.</li>
-</ol>
-<h2>Clients</h2>
-<p><b>ChatGPT</b>: Settings → Apps &amp; Connectors → Advanced → Developer mode → Create. URL as above, Authentication: No authentication.</p>
+<h2>Connect</h2>
+<p>Add this URL to your AI app. It opens a Zoodex sign-in page (SMS code or password), and you stay logged in:</p>
+<pre>https://${host}/mcp</pre>
+<p><b>ChatGPT</b>: Settings → Apps &amp; Connectors → Advanced → Developer mode → Create → paste the URL, Authentication: <b>OAuth</b>.</p>
+<p><b>Claude</b> (claude.ai / Desktop): Settings → Connectors → Add custom connector → paste the URL.</p>
 <p><b>Claude Code</b>:</p>
-<pre>claude mcp add --transport http zoodex https://${host}/mcp/zx_…</pre>
-<p><b>Codex</b> (<code>~/.codex/config.toml</code>):</p>
-<pre>[mcp_servers.zoodex]
-url = "https://${host}/mcp/zx_…"</pre>
-<p>Your personal key works like a password: keep it private. Zoodex tokens are stored encrypted with it and can't be read without it.</p>
+<pre>claude mcp add --transport http zoodex https://${host}/mcp</pre>
+<p><b>Codex</b>:</p>
+<pre>codex mcp add zoodex --url https://${host}/mcp
+codex mcp login zoodex</pre>
 <p>Source, local install and docs: <a href="https://github.com/MrMohebi/zoodex-mcp">github.com/MrMohebi/zoodex-mcp</a></p>
 </main></body></html>`;
 
-// ---------------------------------------------------------------- handler
+// ---------------------------------------------------------------- wiring
+
+let provider: OAuthProvider<Env> | undefined;
+let providerOrigin = "";
+
+function getProvider(origin: string): OAuthProvider<Env> {
+  if (provider && providerOrigin === origin) return provider;
+  providerOrigin = origin;
+  provider = new OAuthProvider<Env>({
+    apiRoute: "/mcp",
+    apiHandler: {
+      async fetch(req: Request, env: Env, ctx: any) {
+        const key = ctx?.props?.personalKey;
+        if (typeof key !== "string") return json(401, { error: "Invalid grant." });
+        return handleMcp(req, env, await keyAccount(key));
+      },
+    },
+    defaultHandler: {
+      async fetch(req: Request, env: Env) {
+        const url = new URL(req.url);
+        if (url.pathname === "/authorize") return authorize(req, env);
+        if (req.method === "GET" && url.pathname === "/") return new Response(LANDING(url.host), { headers: { "Content-Type": "text/html; charset=utf-8" } });
+        return json(404, { error: "not found" });
+      },
+    } as any,
+    authorizeEndpoint: "/authorize",
+    tokenEndpoint: "/oauth/token",
+    clientRegistrationEndpoint: "/oauth/register",
+    clientIdMetadataDocumentEnabled: true,
+    scopesSupported: [SCOPE, "offline_access"],
+    requiredScopes: [SCOPE],
+    resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin] },
+    // Stay signed in: a grant lives while the client keeps using it (refreshed at least every 90 days).
+    refreshTokenTTL: 365 * 86_400,
+    refreshTokenIdleTTL: 90 * 86_400,
+  } as any);
+  return provider;
+}
 
 export default {
-  async fetch(req: Request, env: Env): Promise<Response> {
+  async fetch(req: Request, env: Env, ctx: any): Promise<Response> {
     const url = new URL(req.url);
-    if (req.method === "GET" && url.pathname === "/") return new Response(LANDING(url.host), { headers: { "Content-Type": "text/html; charset=utf-8" } });
-    if (url.pathname === "/healthz") return json(200, { name: "zoodex-mcp", version: VERSION, runtime: "cloudflare-workers" });
-    if (!url.pathname.startsWith("/mcp")) return json(404, { error: "not found" });
-    if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-
-    // Configuration the shared server code reads from process.env.
-    process.env.ZOODEX_SESSION_FILE = SESSION_FILE;
-    process.env.ZOODEX_CREDENTIALS = "file";
-    process.env.ZOODEX_CREDENTIALS_LABEL = "your encrypted session on this server (readable only with your personal key)";
-    if (env.ZOODEX_API_BASE) process.env.ZOODEX_API_BASE = env.ZOODEX_API_BASE;
-    if (env.ZOODEX_CITY) process.env.ZOODEX_CITY = env.ZOODEX_CITY;
-
-    let account = await resolveAccount(req, url, env);
-    if (account instanceof Response) return account;
-
-    let files: Record<string, { data: string; mtime: number }> = {};
-    if (account.stateKey && account.key) {
-      const blob = await env.ZOODEX_KV.get(account.stateKey);
-      if (blob) {
-        try {
-          files = await decryptJson(account.key, blob);
-        } catch {
-          if (account.kind === "key") return json(401, { error: "This personal key can't open its session. Log in again at /mcp to get a new personal URL." });
-          // Password changed: start fresh; the request logs in with the new password.
-        }
-      } else if (account.kind === "key") {
-        return json(401, { error: "Unknown or expired personal key. Connect to /mcp without a key and log in to get a new personal URL." });
-      }
+    if (url.pathname === "/healthz") return json(200, { name: "zoodex-mcp", version: VERSION, runtime: "cloudflare-workers", auth: "oauth" });
+    if (url.pathname.startsWith("/mcp")) {
+      const legacy = await legacyAccount(req, url, env);
+      if (legacy instanceof Response) return legacy;
+      if (legacy) return handleMcp(req, env, legacy);
     }
-
-    const host = url.host;
-    const mem = new MemoryVfs(files);
-    const acc = account;
-    const hooks = {
-      loginExtras: (): Record<string, unknown> => {
-        if (acc.kind !== "anonymous" || !acc.newKey) return {};
-        return {
-          personal_mcp_url: `https://${host}/mcp/${acc.newKey}`,
-          personal_key: acc.newKey,
-          important:
-            "Tell the user to replace the server URL in their client with personal_mcp_url (or send personal_key as an 'X-Zoodex-Key' header). " +
-            "It keeps them logged in. It works like a password: keep it private. Without it the login is not kept.",
-        };
-      },
-    };
-
-    let loggedInAnonymously = false;
-    const response = await withHooks(hooks, () =>
-      withVfs(mem, async () => {
-        const session = new Session(SESSION_FILE);
-        const client = new ZoodexClient(session);
-        const server = buildServer(session, client);
-        if (acc.creds) {
-          const { mobile, password } = acc.creds;
-          const ctx = { server, client, session };
-          client.setRelogin(async () => {
-            try {
-              await passwordLogin(ctx, mobile, password);
-              return true;
-            } catch {
-              return false;
-            }
-          });
-          // First use (or new password): prove the credentials before keeping any state.
-          if (!session.isLoggedIn) {
-            try {
-              await passwordLogin(ctx, mobile, password);
-            } catch (e: any) {
-              return json(401, { error: `Zoodex login failed for ${mobile}: ${e?.message ?? e}` });
-            }
-          }
-        }
-        const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-        await server.connect(transport);
-        const res = await transport.handleRequest(req);
-        await transport.close().catch(() => undefined);
-        loggedInAnonymously = acc.kind === "anonymous" && session.isLoggedIn;
-        return res;
-      }),
-    );
-
-    // Anonymous request that logged in: its state becomes the new personal account.
-    if (loggedInAnonymously && acc.newKey) {
-      account = await keyAccount(acc.newKey);
-      acc.stateKey = account.stateKey;
-      acc.key = account.key;
+    const origin = (env.PUBLIC_URL ?? url.origin).replace(/\/+$/, "");
+    try {
+      return await getProvider(origin).fetch(req, env, ctx);
+    } catch (e) {
+      console.error("worker error", e instanceof Error ? e.stack : e);
+      return json(500, { error: "server_error", error_description: e instanceof Error ? e.message : String(e) });
     }
-    if (acc.stateKey && acc.key && (mem.dirty || loggedInAnonymously)) {
-      await env.ZOODEX_KV.put(acc.stateKey, await encryptJson(acc.key, mem.files), { expirationTtl: STATE_TTL_SECONDS });
-    }
-    return response;
   },
 };

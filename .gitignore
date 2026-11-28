@@ -6,3 +6,4 @@ session.json
 .env
 .wrangler/
 .dev.vars
+.wrangler-test.toml

@@ -10,35 +10,43 @@ It calls the Zoodex REST API (`https://api.zoodex.ir/api/`), with the same heade
 
 ## Hosted server: zoodex.m17i.xyz
 
-A public instance runs on Cloudflare Workers at **https://zoodex.m17i.xyz/mcp**, so you don't have to
-install anything. It works with **ChatGPT**, Claude (claude.ai and Claude Code), Codex and any client
-that accepts a remote MCP URL.
+A public instance runs on Cloudflare Workers, so you don't have to install anything. **Add one URL,
+sign in once, and you stay logged in:**
 
-1. **Add `https://zoodex.m17i.xyz/mcp`** to your client. Without a key you can already search, browse
-   menus and see deals.
-2. **Ask it to log you in to Zoodex**, with your password or an SMS code. The login answer contains your
-   **personal URL** `https://zoodex.m17i.xyz/mcp/zx_…`.
-3. **Replace the URL in your client with the personal one.** You stay logged in. Tokens are refreshed
-   automatically, and if you logged in with a password the server can log you back in by itself.
+```
+https://zoodex.m17i.xyz/mcp
+```
+
+Your AI app opens a **Zoodex sign-in page** in the browser. Enter your mobile number and an SMS code
+(or your password), and you're done. The app keeps and renews its access by itself. There are no keys
+to copy and no settings to change later.
 
 | Client | How to add it |
 | --- | --- |
-| ChatGPT | Settings → Apps & Connectors → Advanced settings → **Developer mode** → Create. URL: your personal URL, Authentication: **No authentication** |
-| Claude Code | `claude mcp add --transport http zoodex https://zoodex.m17i.xyz/mcp/zx_…` |
-| Codex | `~/.codex/config.toml`: `[mcp_servers.zoodex]` + `url = "https://zoodex.m17i.xyz/mcp/zx_…"` |
-| claude.ai / Claude Desktop | Settings → Connectors → Add custom connector, with your personal URL |
+| ChatGPT | Settings → Apps & Connectors → Advanced settings → **Developer mode** → Create. URL `https://zoodex.m17i.xyz/mcp`, Authentication: **OAuth** |
+| Claude (claude.ai / Desktop) | Settings → Connectors → **Add custom connector** → `https://zoodex.m17i.xyz/mcp` → Connect |
+| Claude Code | `claude mcp add --transport http zoodex https://zoodex.m17i.xyz/mcp`, then run `/mcp` and choose *Authenticate* |
+| Codex | `codex mcp add zoodex --url https://zoodex.m17i.xyz/mcp`, then `codex mcp login zoodex` |
+| Cursor, VS Code, others | Add it as a remote / Streamable HTTP MCP server; the client handles the sign-in |
 
-**Where your data lives.** Your personal key stays on your side: in the URL you saved in the client, or
-as an `X-Zoodex-Key` / `Authorization: Bearer` header. The server keeps your Zoodex session (tokens, cart,
-location, taste profile) in Cloudflare KV, **AES-256-GCM encrypted with a key derived from your personal
-key**. Without your key it can't be read, and the server holds no secrets of its own. Zoodex rotates
-refresh tokens, so the current ones are kept there in encrypted form rather than in your client config.
-The personal key works like a password: keep it private. If it leaks, log in again to get a new one.
-Unused sessions expire after 180 days.
+**How it works**
+- **Standard sign-in.** The server is a standard MCP OAuth 2.1 server: protected-resource metadata,
+  dynamic client registration or client ID metadata documents, PKCE, and rotating refresh tokens.
+- **Your Zoodex session** (tokens, cart, location, taste profile and, if you signed in with a password,
+  the saved password) is stored in Cloudflare KV, **AES-256-GCM encrypted with a random per-user key**.
+- **That key exists only inside your app's grant**, which is itself encrypted with your app's own
+  access token. So nothing stored on the server can be read without a token held by your app, and the
+  server has no secrets of its own.
+- **Staying signed in.** Your app keeps you signed in for as long as you use it. The grant renews on
+  every refresh and expires after 90 days without use. Logging in with a password also lets the server
+  log back in to Zoodex by itself if Zoodex ever drops the session.
+- **Every order is confirmed.** The app always asks you before placing an order or starting a payment.
 
-**Password in headers instead.** Clients that can send headers may skip the personal key and send
-`X-Zoodex-Mobile` + `X-Zoodex-Password` (or Basic auth) with every request. The password then stays in
-your local client config. ChatGPT can't send custom headers, so use the personal URL there.
+**Clients without OAuth.** For apps that can't do the sign-in, two fallbacks remain:
+- **Credentials in headers:** send `X-Zoodex-Mobile` and `X-Zoodex-Password` (or Basic auth) with every
+  request. The password stays in your local config.
+- **Personal URL:** a personal URL `https://zoodex.m17i.xyz/mcp/zx_…` from an earlier version keeps
+  working.
 
 ### Self-host with Docker
 

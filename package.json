@@ -1,6 +1,6 @@
 {
   "name": "zoodex-mcp",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "MCP server for Zoodex: search food, find the best discounts, manage cart, checkout, wallet and orders from any MCP client.",
   "type": "module",
   "bin": {
@@ -25,7 +25,8 @@
     "prepare": "npm run build",
     "smoke": "node test/smoke.mjs",
     "worker:dev": "node scripts/bundle-skills.mjs && wrangler dev",
-    "worker:deploy": "node scripts/bundle-skills.mjs && wrangler deploy"
+    "worker:deploy": "node scripts/bundle-skills.mjs && wrangler deploy",
+    "test:worker": "node test/worker-oauth.e2e.mjs"
   },
   "engines": {
     "node": ">=18.17"
@@ -43,6 +44,7 @@
     "url": "git+https://github.com/MrMohebi/zoodex-mcp.git"
   },
   "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "qs": "^6.17.1",
     "zod": "^4.6.7"
