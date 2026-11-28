@@ -9,7 +9,7 @@ const env = process.env;
  */
 export const config = {
   /** Base URL of the Zoodex REST API (must end with a slash). */
-  apiBase: withTrailingSlash(env.ZOODEX_API_BASE ?? "https://admin.zoodex.ir/api/"),
+  apiBase: withTrailingSlash(env.ZOODEX_API_BASE ?? "https://api.zoodex.ir/api/"),
   /** Public web app. Payment gateways redirect back here after a payment. */
   webUrl: (env.ZOODEX_WEB_URL ?? "https://zoodex.ir").replace(/\/+$/, ""),
   /** Where tokens, cart token, city and location are persisted between runs. */

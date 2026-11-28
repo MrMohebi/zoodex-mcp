@@ -2,7 +2,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for **[Zoodex](https://zoodex.ir)**, the food and grocery delivery app. It lets Claude (or any MCP client) search restaurants and food, find the best discounts, build a cart, log in, check out, top up the wallet, and track or rate orders. It covers the ordering features of the Zoodex web app.
 
-It calls the same REST API the zoodex.ir web app uses (`https://admin.zoodex.ir/api/`), with the same headers, query encoding and auth flow.
+It calls the Zoodex REST API (`https://api.zoodex.ir/api/`), with the same headers, query encoding and auth flow.
 
 > "Find me the cheapest discounted pizza near Azadi Square, add two to my cart and show me the checkout."
 
@@ -74,7 +74,7 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `ZOODEX_API_BASE` | `https://admin.zoodex.ir/api/` | API base URL |
+| `ZOODEX_API_BASE` | `https://api.zoodex.ir/api/` | API base URL |
 | `ZOODEX_WEB_URL` | `https://zoodex.ir` | Web app URL that payment gateways redirect back to |
 | `ZOODEX_CITY` | `kerman` | Initial city slug |
 | `ZOODEX_SESSION_FILE` | `~/.zoodex-mcp/session.json` | Where tokens, cart token, city and location are stored |
