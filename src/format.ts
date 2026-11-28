@@ -31,6 +31,14 @@ export interface ProductView {
   product_id: number;
   title: string;
   description?: string;
+  /** Tagged "پرفروش" (best seller) by the vendor menu. Search results don't carry this tag. */
+  best_seller?: boolean;
+  /** Sales unit when it isn't a plain piece (e.g. کیلوگرم for items sold by weight). */
+  unit?: string;
+  /** Quantity rules (min / max / step) when the vendor sets them, e.g. step 250 for grams. */
+  purchase_rules?: { minimum?: number; maximum?: number; step?: number };
+  /** Parsed pack size for groceries, used for price per kg / litre. */
+  size?: { amount: number; unit: "kg" | "l"; text: string };
   vendor?: { slug: string; title: string; status?: string };
   rate?: number;
   badges?: string[];
@@ -53,7 +61,11 @@ export function variety(v: any): VarietyView {
     saving_toman: toToman(base - final) ?? 0,
     can_buy: !!Number(v?.can_buy ?? 1),
   };
-  if (v?.inventory?.is_check) out.in_stock = Number(v.inventory.number ?? 0);
+  if (v?.inventory?.is_check) {
+    out.in_stock = Number(v.inventory.number ?? 0);
+    // can_buy can still be 1 when the tracked stock is 0; the cart then rejects the item.
+    if (out.in_stock <= 0) out.can_buy = false;
+  }
   if (v?.only_plus) out.only_plus = true;
   if (Array.isArray(v?.additionals) && v.additionals.length) {
     out.additionals = v.additionals.map((a: any) => ({
@@ -74,6 +86,18 @@ export function product(p: any): ProductView {
     varieties: Array.isArray(p?.varieties) ? p.varieties.map(variety) : [],
   };
   if (p?.description) out.description = String(p.description).slice(0, 300);
+  if (Array.isArray(p?.filters) && p.filters.includes("popular")) out.best_seller = true;
+  if (p?.unit && p.unit !== "عدد" && p.unit !== "ثبت نشده") out.unit = p.unit;
+  const rules = p?.purchase_rules;
+  if (rules && (Number(rules.minimum) > 0 || Number(rules.maximum) > 0 || (Number(rules.step) || 1) !== 1)) {
+    out.purchase_rules = {
+      ...(Number(rules.minimum) > 0 ? { minimum: Number(rules.minimum) } : {}),
+      ...(Number(rules.maximum) > 0 ? { maximum: Number(rules.maximum) } : {}),
+      ...((Number(rules.step) || 1) !== 1 ? { step: Number(rules.step) } : {}),
+    };
+  }
+  const size = parseSize(p?.title ?? "");
+  if (size) out.size = size;
   if (p?.vendor?.slug) out.vendor = { slug: p.vendor.slug, title: p.vendor.title, status: p.vendor.status };
   if (p?.rate) out.rate = p.rate;
   if (Array.isArray(p?.badges) && p.badges.length) out.badges = p.badges.map((b: any) => b.title).filter(Boolean);
@@ -235,4 +259,42 @@ export function stripNoise(value: any, depth = 0): any {
     out[k] = stripNoise(v, depth + 1);
   }
   return out;
+}
+
+/**
+ * Parse a pack size from a grocery title: "شیر کم چرب 1 لیتری", "ماست 750 گرم", "200mlپگاه", "1.5 کیلوگرم".
+ * Returns the amount in kg or litres, so prices of different pack sizes can be compared fairly.
+ */
+export function parseSize(title: string): { amount: number; unit: "kg" | "l"; text: string } | undefined {
+  const t = String(title)
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
+    .replace(/[يى]/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/٫/g, ".")
+    .toLowerCase();
+  const num = String.raw`(\d+(?:[.,/]\d+)?)`;
+  const units: [RegExp, "kg" | "l", number][] = [
+    [new RegExp(`${num}\\s*(کیلوگرم|کیلو\\s*گرم|کیلو|kg)`), "kg", 1],
+    [new RegExp(`${num}\\s*(میلی\\s*لیتر|میلی|ml|سی\\s*سی|cc)`), "l", 0.001],
+    [new RegExp(`${num}\\s*(گرمی|گرم|gr|g)(?![a-z])`), "kg", 0.001],
+    [new RegExp(`${num}\\s*(گ)(?![\\p{L}])`, "u"), "kg", 0.001],
+    [new RegExp(`${num}\\s*(لیتری|لیتر|lit|l)(?![a-z])`), "l", 1],
+    [new RegExp(`${num}\\s*(ل)(?![\\p{L}])`, "u"), "l", 1],
+  ];
+  for (const [re, unit, factor] of units) {
+    const m = re.exec(t);
+    if (!m) continue;
+    // In Persian "1/5" and "1,5" are decimals (1.5), not fractions.
+    const n = Number(m[1].replace(/[\/,]/, "."));
+    if (!Number.isFinite(n) || n <= 0) continue;
+    return { amount: Math.round(n * factor * 10000) / 10000, unit, text: m[0].trim() };
+  }
+  return undefined;
+}
+
+/** Price per kg or litre in toman, when the pack size is known. */
+export function unitPrice(finalPriceToman: number | null | undefined, size: { amount: number; unit: "kg" | "l" } | undefined): { toman: number; per: "kg" | "l" } | undefined {
+  if (!size || !finalPriceToman || size.amount <= 0) return undefined;
+  return { toman: Math.round(finalPriceToman / size.amount), per: size.unit };
 }

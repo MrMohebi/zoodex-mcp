@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { config } from "../config.js";
 import { address, annotateMoney, cart as cartView, stripNoise, TOMAN_PER_RIAL_NOTE, toToman } from "../format.js";
+import { preorderIssues } from "./cart.js";
 import { type Ctx, defineTool, ensureCartToken, path, READ_ONLY } from "./helpers.js";
 
 export function registerCheckoutTools(ctx: Ctx) {
@@ -114,8 +115,13 @@ export function registerCheckoutTools(ctx: Ctx) {
             .then((r) => annotateMoney(stripNoise(r)))
             .catch((e) => ({ error: e.message }));
         }
+        const needsSlot = await preorderIssues(ctx, details);
+        const blocking = needsSlot.map((v) => `${v.vendor} only takes pre-orders: set a time with zoodex_cart_set_preorder (next slots: ${v.next_slots.join(", ")}).`);
+        const scheduled = (details?.cart ?? []).filter((cv: any) => cv.specified_date).map((cv: any) => ({ vendor: cv.vendor?.title, scheduled_for: cv.specified_date }));
         return {
           preview: true,
+          ...(blocking.length ? { blocking_issues: blocking } : {}),
+          ...(scheduled.length ? { pre_orders: scheduled } : {}),
           will_submit: { payment_type, delivery, address_id: addressId || null, use_wallet, offer_code: offer_code ?? null, vendor_credits: vendor_credits ?? null },
           cart: cartView(details),
           shipping,
@@ -127,6 +133,8 @@ export function registerCheckoutTools(ctx: Ctx) {
         };
       }
 
+      const pending = await preorderIssues(ctx, await client.get("v3/order-cart/details", { auth: "required", query: { cart_token: cartToken } }));
+      if (pending.length) throw new Error(`Can't place the order yet: ${pending.map((v) => `${v.vendor} needs a pre-order time (zoodex_cart_set_preorder; next: ${v.next_slots.join(", ")})`).join("; ")}.`);
       const res: any = await client.post(
         "v3/order-checkout/purchase",
         {

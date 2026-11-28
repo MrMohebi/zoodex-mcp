@@ -14,14 +14,17 @@ import { registerLocationTools } from "./tools/location.js";
 import { registerOrderTools } from "./tools/orders.js";
 import { registerWalletTools } from "./tools/wallet.js";
 import { registerScoringTools } from "./tools/scoring.js";
+import { registerMarketTools } from "./tools/market.js";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 
 const INSTRUCTIONS = `Zoodex is an Iranian food & grocery delivery app. These tools talk to the real Zoodex API on the user's behalf.
 
 Typical flow:
 1. Location: zoodex_list_cities / zoodex_set_city, then zoodex_set_location or (logged in) zoodex_select_address.
 2. Discover: zoodex_search, zoodex_list_vendors, zoodex_vendor_menu, zoodex_find_best_deals (best discounts), zoodex_deal_section.
+   Groceries: zoodex_market_list_stores, zoodex_market_categories, zoodex_market_browse, zoodex_market_compare (cheapest across supermarkets, price per kg/litre).
+   Pre-order: zoodex_preorder_times then zoodex_cart_set_preorder (day + time, or asap). Vendors with pre_order_required need a slot before checkout.
 3. Cart: zoodex_cart_set_item (variety_id + absolute quantity), zoodex_cart_view, zoodex_vendor_coupons / zoodex_select_coupon.
 4. Login when needed: zoodex_login_start (SMS code) -> zoodex_login_verify. Tokens are stored locally and refreshed automatically.
 5. Checkout: zoodex_checkout_options -> zoodex_place_order confirm=false (preview) -> user confirms -> confirm=true. Give the user bank_url for online payment, then zoodex_payment_status.
@@ -45,6 +48,7 @@ async function main() {
   registerOrderTools(ctx);
   registerWalletTools(ctx);
   registerScoringTools(ctx);
+  registerMarketTools(ctx);
 
   server.registerPrompt(
     "order_food",

@@ -63,6 +63,21 @@ Prices are always in **toman**.
 - "I'll pick it up myself, is there a pickup discount?"
 - "Did the payment for my last order go through?"
 
+### Supermarket (groceries)
+
+- "Which supermarkets deliver to me?"
+- "Where is low-fat milk cheapest per litre?"
+- "Buy 2 litres of milk, a dozen eggs and toast bread from the cheapest store that has all of them."
+- "Show discounted dairy across the city, cheapest first."
+- "What categories does هایپر مارکت دومیس have? Show me its cleaning products."
+
+### Pre-order (scheduled delivery)
+
+- "Order this for tomorrow at 13:00."
+- "What delivery times does this restaurant have tonight?"
+- "Deliver my groceries tomorrow morning at 10."
+- "Actually, send it as soon as possible."
+
 ### Wallet
 
 - "What's my Zoodex wallet balance?"
@@ -282,21 +297,92 @@ After the user confirms:
 ### 8. Supermarket
 
 ```jsonc
-// tool: zoodex_list_vendors
-{ "type": "supermarket", "limit": 5 }
+// tool: zoodex_market_list_stores
+{ "limit": 5 }
 ```
 
 ```jsonc
-// tool: zoodex_market_search: list categories (omit query)
-{ "vendor_slug": "some-market" }
+// tool: zoodex_market_categories: city-wide tree (omit vendor_slug)
+{}
 ```
 
 ```jsonc
-// tool: zoodex_market_search
-{ "vendor_slug": "some-market", "query": "شیر" }
+// tool: zoodex_market_browse: a city-wide category, discounted, cheapest first
+{ "category_id": 4504, "only_discounted": true, "sort": "price_asc" }
 ```
 
-### 9. Search filters
+```jsonc
+// tool: zoodex_market_browse: search inside one store (3+ characters)
+{ "vendor_slug": "DOMIS", "query": "ماست" }
+```
+
+### 9. Groceries: cheapest per litre, then add to the cart
+
+```jsonc
+// tool: zoodex_market_compare
+{ "query": "شیر کم چرب", "sort_by": "unit_price", "limit": 5 }
+```
+
+Response (trimmed):
+
+```json
+{
+  "skipped_closed_stores": 1,
+  "results": [
+    { "title": "شير کم چرب مدت دار پگاه 1 ليتري", "variety_id": 1234567, "store": { "slug": "karizmarket", "title": "کاریز مارکت", "min_order_toman": 70000 }, "final_price_toman": 120000, "size": "1 لیتری", "price_per_unit": { "toman": 120000, "per": "litre" }, "in_stock": 2 }
+  ]
+}
+```
+
+```jsonc
+// tool: zoodex_cart_set_item: keep quantity within in_stock
+{ "variety_id": 1234567, "quantity": 2 }
+```
+
+To browse one store's categories (each has a `menu_id`):
+
+```jsonc
+// tool: zoodex_market_categories
+{ "vendor_slug": "DOMIS" }
+```
+
+```jsonc
+// tool: zoodex_market_browse
+{ "vendor_slug": "DOMIS", "menu_id": 64424 }
+```
+
+### 10. Pre-order (scheduled delivery)
+
+```jsonc
+// tool: zoodex_preorder_times
+{ "vendor_slug": "ketringmaroof" }
+```
+
+```json
+{ "pre_order_required": true, "today": [{ "specified_date": "1405/09/07 12:00:00", "time": "12:00", "label": "از 12:00:00 تا 12:30:00" }], "tomorrow": [] }
+```
+
+Adding an item from a vendor that only takes pre-orders returns a hint:
+
+```json
+{ "message": ["به سبد خرید اضافه شد"], "action_needed": "کترینگ معروف only takes pre-orders right now. Ask the user for a time and call zoodex_cart_set_preorder (next slots: today 12:00, …)" }
+```
+
+```jsonc
+// tool: zoodex_cart_set_preorder
+{ "vendor_slug": "ketringmaroof", "day": "tomorrow", "time": "13:00" }
+```
+
+```json
+{ "message": ["ثبت شد"], "scheduled_for": "1405/09/08 13:00:00" }
+```
+
+```jsonc
+// tool: zoodex_cart_set_preorder: back to as soon as possible
+{ "vendor_slug": "karizmarket", "asap": true }
+```
+
+### 11. Search filters
 
 Get the filters and sorts the API accepts:
 
@@ -365,6 +451,20 @@ Then pass them through:
 - «از اعتبار سازمانیم پرداخت کن.»
 - «خودم حضوری تحویل می‌گیرم، تخفیف تحویل حضوری داره؟»
 - «پرداخت سفارش آخرم موفق بود؟»
+
+### سوپرمارکت
+
+- «کدوم سوپرمارکت‌ها به من سرویس میدن؟»
+- «شیر کم چرب لیتری کجا ارزون‌تره؟»
+- «دو لیتر شیر، یه شونه تخم مرغ و نون تست از ارزون‌ترین فروشگاهی که همه رو داره بخر.»
+- «لبنیات تخفیف‌دار کل شهر رو از ارزون به گرون نشون بده.»
+
+### پیش‌سفارش
+
+- «اینو برای فردا ساعت ۱۳ سفارش بده.»
+- «این رستوران امشب چه ساعت‌هایی برای ارسال داره؟»
+- «خرید سوپرمارکتم رو فردا ساعت ۱۰ صبح بفرست.»
+- «نه، در سریع‌ترین زمان بفرست.»
 
 ### کیف پول
 

@@ -21,6 +21,12 @@ test("popularity is log-scaled and saturates", () => {
   assert.equal(S.popularity(0), 0);
 });
 
+test("popularity: a best-selling dish beats a non-best-seller from the same vendor", () => {
+  assert.ok(S.popularity(100, true) > S.popularity(100, false));
+  assert.equal(S.popularity(100), S.popularity(100, undefined), "unknown menu = vendor part only");
+  assert.ok(S.popularity(10, true) > S.popularity(1000, false), "a small vendor's best seller is not buried by a big chain");
+});
+
 test("value caps discounts and rewards cheaper-than-median prices", () => {
   assert.equal(S.value(90, 100, 100).discount, S.value(60, 100, 100).discount, "discount above the cap counts the same");
   assert.ok(S.value(0, 50, 100).value > S.value(0, 150, 100).value);

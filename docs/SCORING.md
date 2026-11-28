@@ -20,9 +20,11 @@ them; they are always normalized to sum to 1.
 | Signal | Available? | Used as |
 |---|---|---|
 | Vendor rating + star distribution + number of ratings | yes | Quality |
-| Number of customer reviews per vendor | yes | Popularity |
+| Number of customer reviews per vendor | yes | Popularity (vendor part) |
+| Best-seller tag per dish (پرفروش, from the vendor menu) | yes | Popularity (dish part) |
 | Dish rating | field exists, almost always 0 | Quality (25% blend when present) |
-| Orders per dish or vendor | **not exposed** | Replaced by review count. Review count is the closest public measure of how many people ordered. |
+| Orders per dish or vendor | **not exposed** | Replaced by review count plus the best-seller tag, the closest public measures of how many people ordered. |
+| Can deliver now / temporarily closed | yes (`can_delivery`, `close_store_reason`) | Penalty or filter |
 | The user's own past orders (dishes, vendors, prices, dates) | yes, logged-in users | Taste |
 | Favorites, liked or disliked ingredients, budget | yes | Taste and penalties |
 | Price, discount, stock, open status | yes | Value and penalties |
@@ -42,14 +44,18 @@ Few votes stay close to average; many votes count fully. For example:
 
 The second ranks higher, as it should.
 
-### 2. Popularity (log of review count)
+### 2. Popularity (reviews + best-seller tag)
 
 ```
-P = log(1 + reviews) / log(1 + 1000),  capped at 1
+vendor = log(1 + reviews) / log(1 + 1000),  capped at 1
+P      = 0.6·vendor + 0.4·best_seller        (best_seller = 1 if the menu tags the dish پرفروش)
 ```
 
-10 reviews gives 0.33, 100 gives 0.67, and 1000 or more gives 1. Every vendor is measured with the
-same number, and the log scale means a huge chain can't push everything else down.
+- **Vendor part:** 10 reviews gives 0.33, 100 gives 0.67, and 1000 or more gives 1. Every vendor is
+  measured with the same number, and the log scale means a huge chain can't push everything else down.
+- **Dish part:** the vendor's own best-seller tag. A small vendor's best seller can outrank a big
+  chain's average dish.
+- **Unknown tag:** when the menu can't be checked, only the vendor part is used.
 
 ### 3. Taste (personal, from the user's own data)
 
@@ -87,6 +93,8 @@ with "70% off" scores lower than a fairly priced item with 20% off. This case is
 | Vendor on the user's avoid list | −40, and excluded by default |
 | Over the user's budget | −15 |
 | Vendor not open now (pre-order only) | −5 (or excluded with `only_open`) |
+| User needs delivery (`need_delivery`) and the vendor reports it can't deliver now | −15 |
+| Vendor temporarily closed (`close_store_reason`) | excluded, since it can't take orders |
 | Grocery store in a meal ranking | excluded |
 | More than 2 results from one vendor | trimmed (`max_per_vendor`), so you compare places |
 | Sponsored or ad position | ignored, gives no bonus |

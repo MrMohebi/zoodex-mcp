@@ -26,14 +26,15 @@ All four components are 0–1. The weights are defaults; the user can change the
 | Component | How it is computed | Why it's fair |
 |---|---|---|
 | **Quality** | Bayesian rating: `(n·R + 20·3.8) / (n + 20)`. `R` is the mean recomputed from the vendor's star distribution, `n` is the number of ratings. If the dish has its own rating it gets 25% weight. Mapped to 0–1 as `(rating − 1) / 4`. | A vendor with 3 votes can't beat one with 90 votes just by luck. New vendors start at average (3.8★), not 0 or 5. |
-| **Popularity** | `log(1 + reviews) / log(1 + 1000)`, capped at 1. | The API exposes no order counts, so the number of customer reviews is the proxy, and every vendor is measured the same way. The log keeps big chains from dominating. |
+| **Popularity** | `0.6·log(1 + reviews)/log(1001) + 0.4·best_seller`. `best_seller` is 1 when the vendor's menu tags the dish پرفروش. | The API exposes no order counts, so this uses the two real signals: the vendor's review count (the same measure for every vendor, log-scaled so big chains can't dominate) and the per-dish best-seller tag. |
 | **Taste** | `0.45·dish match + 0.20·vendor affinity + 0.15·vendor-type affinity + 0.20·liked keywords + 0.15·favorite`. Dish match compares dish names (Persian-normalized) with dishes this user ordered. Each past order loses half its influence every 120 days. | It comes from *this* user's history and stated preferences. With no history it is neutral, and its weight moves to the other components. |
 | **Value** | `0.35·min(discount, 60%)/60% + 0.65·price fairness`. Price fairness is `0.5 + 0.5·(median − price)/median` against comparable candidates. | The real price counts more than the advertised discount, so "70% off" an inflated price can't win. |
 
 **Penalties:** a disliked ingredient or an avoided vendor gets −40 (excluded by default). Over the
 user's budget gets −15. A vendor that is not open now (pre-order only) gets −5. Grocery stores
-(butcher, supermarket, fruit…) are left out of meal rankings, and at most 2 results come from one
-vendor, so the list compares different places.
+(butcher, supermarket, fruit…) and temporarily closed vendors are left out of meal rankings, and at
+most 2 results come from one vendor, so the list compares different places. With `need_delivery: true`,
+vendors that report they can't deliver right now get −15.
 
 Sponsored placement and ad position are **ignored**.
 
@@ -53,7 +54,8 @@ Sponsored placement and ad position are **ignored**.
    - `vendor_slug`: rank one restaurant's menu.
    - `use_deals: true`: rank what is on discount right now.
 
-   Pass `budget_toman` if the user mentioned a budget, `only_open: true` if they want food now, and
+   Pass `budget_toman` if the user mentioned a budget, `only_open: true` if they want food now,
+   `need_delivery: true` if they want it delivered (not pickup), and
    `weights` if they want to emphasize something (e.g. "cheapest good option" → raise `value`;
    "I don't care about price" → set `value` to 0).
 4. **Present** the top results as a short table: score, dish, vendor, final price (toman), and one line

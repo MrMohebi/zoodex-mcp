@@ -92,10 +92,20 @@ export function confidenceLabel(count: number): "high" | "medium" | "low" | "non
 
 // ---------------------------------------------------------------- popularity
 
-/** Log-scaled popularity: 10 → 0.33, 100 → 0.67, 1000+ → 1. Big chains can't dominate linearly. */
-export function popularity(orderProxy: number | null | undefined, reference = POPULARITY_REFERENCE): number {
+/** Share of Popularity that comes from the dish's own best-seller tag, when the menu is known. */
+export const BEST_SELLER_SHARE = 0.4;
+
+/**
+ * Popularity in [0,1].
+ * Vendor part: log-scaled review count (10 → 0.33, 100 → 0.67, 1000+ → 1), so big chains can't dominate linearly.
+ * Dish part: the vendor menu's "پرفروش" (best seller) tag, the only per-dish sales signal the API exposes.
+ * When the menu wasn't checked (bestSeller undefined) only the vendor part is used.
+ */
+export function popularity(orderProxy: number | null | undefined, bestSeller?: boolean, reference = POPULARITY_REFERENCE): number {
   const n = Math.max(0, Number(orderProxy) || 0);
-  return clamp01(Math.log1p(n) / Math.log1p(reference));
+  const vendorPart = clamp01(Math.log1p(n) / Math.log1p(reference));
+  if (bestSeller === undefined) return vendorPart;
+  return clamp01((1 - BEST_SELLER_SHARE) * vendorPart + BEST_SELLER_SHARE * (bestSeller ? 1 : 0));
 }
 
 // ---------------------------------------------------------------- value
@@ -291,6 +301,8 @@ export interface ScoreInput {
   value: number;
   isOpen: boolean;
   overBudget: boolean;
+  /** Set when the user needs delivery and the vendor reports it can't deliver right now. */
+  noDelivery?: boolean;
 }
 
 export interface ScoreResult {
@@ -316,6 +328,7 @@ export function finalScore(input: ScoreInput, weights: Weights): ScoreResult {
   if (input.taste.avoidedVendor) penalties.push({ reason: "vendor is on your avoid list", points: 40 });
   if (!input.isOpen) penalties.push({ reason: "vendor is not open now (pre-order only)", points: 5 });
   if (input.overBudget) penalties.push({ reason: "over your budget", points: 15 });
+  if (input.noDelivery) penalties.push({ reason: "vendor can't deliver to you right now (pickup only)", points: 15 });
   const score = Math.max(0, Math.min(100, 100 * raw - penalties.reduce((s, p) => s + p.points, 0)));
   const round = (x: number) => Math.round(x * 100) / 100;
   return {

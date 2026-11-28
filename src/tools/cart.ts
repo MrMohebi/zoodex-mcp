@@ -1,6 +1,23 @@
 import { z } from "zod";
 import { annotateMoney, cart as cartView, stripNoise, TOMAN_PER_RIAL_NOTE } from "../format.js";
+import { getPreorderInfo, resolveSlot } from "../preorder.js";
 import { type Ctx, defineTool, DESTRUCTIVE, ensureCartToken, path, READ_ONLY, WRITE } from "./helpers.js";
+
+/**
+ * Cart vendors that need a pre-order slot before checkout: the vendor only takes pre-orders
+ * (closed or outside its hours) and no slot is set. Same check the web app runs before adding.
+ */
+export async function preorderIssues(ctx: Ctx, details: any): Promise<{ vendor_slug: string; vendor: string; next_slots: string[] }[]> {
+  const vendors = (details?.cart ?? []).filter((cv: any) => !cv.specified_date && cv.vendor?.slug);
+  const checks = await Promise.all(
+    vendors.map(async (cv: any) => {
+      const info = await getPreorderInfo(ctx.client, cv.vendor.slug).catch(() => null);
+      if (!info?.pre_order_required) return null;
+      return { vendor_slug: cv.vendor.slug, vendor: cv.vendor.title, next_slots: info.slots.slice(0, 4).map((x) => `${x.day} ${x.time}`) };
+    }),
+  );
+  return checks.filter(Boolean) as any[];
+}
 
 export function registerCartTools(ctx: Ctx) {
   const { client, session } = ctx;
@@ -29,7 +46,8 @@ export function registerCartTools(ctx: Ctx) {
       title: "Add / update cart item",
       description:
         "Set the quantity of a product variety in the cart (quantity is absolute, not a delta; 0 removes it). " +
-        "Use variety_id from search/menu results. If the product has additionals (extras/options), pass their ids. " +
+        "Use variety_id from search/menu/market results; quantity can't exceed in_stock when that is shown, and must follow purchase_rules (min/max/step) for items sold by weight. " +
+        "If the product has additionals (extras/options), pass their ids. Groceries from zoodex_market_* tools are added the same way. " +
         "To change an existing line (e.g. with different additionals) pass its product_cart_id from zoodex_cart_view. " +
         "Works logged out (guest cart, merged on login).",
       input: {
@@ -44,7 +62,8 @@ export function registerCartTools(ctx: Ctx) {
     },
     async ({ variety_id, quantity, additionals, note, product_cart_id, zoodex_plus_only }) => {
       const cartToken = await ensureCartToken(ctx);
-      const res: any = await client.post(
+      const res: any = await client
+        .post(
         "v3/order-cart/product",
         {
           cart_token: cartToken,
@@ -56,9 +75,26 @@ export function registerCartTools(ctx: Ctx) {
           user_need_plus: zoodex_plus_only ? 1 : 0,
         },
         { auth: "optional" },
-      );
-      const cart = cartView(await fetchCart());
-      return { message: res?.message, cart };
+      )
+        .catch((e: any) => {
+          // "... تمام شده است" = not enough stock for this quantity (the vendor may have fewer left than asked).
+          if (e?.status === 422 && /تمام شده|موجود/.test(e.message ?? "")) {
+            e.message = `${e.message} (Not enough stock for quantity ${quantity}. Check in_stock in the search/menu result and use a smaller quantity, or pick another vendor.)`;
+          }
+          throw e;
+        });
+      const details = await fetchCart();
+      const cart = cartView(details);
+      // Pre-order-only vendor without a slot: the order can't be placed until one is chosen.
+      const owner = (details?.cart ?? []).find((cv: any) => (cv.products ?? []).some((p: any) => p.id === variety_id));
+      const issues = owner && quantity > 0 ? await preorderIssues(ctx, { cart: [owner] }) : [];
+      return {
+        message: res?.message,
+        ...(issues.length
+          ? { action_needed: `${issues[0].vendor} only takes pre-orders right now. Ask the user for a time and call zoodex_cart_set_preorder (next slots: ${issues[0].next_slots.join(", ")}).` }
+          : {}),
+        cart,
+      };
     },
   );
 
@@ -121,14 +157,39 @@ export function registerCartTools(ctx: Ctx) {
     "zoodex_cart_set_preorder",
     {
       title: "Schedule (pre-order)",
-      description: "Schedule a vendor's part of the cart for later. Date is Jalali 'YYYY/MM/DD HH:mm:ss' (e.g. '1405/09/08 13:00:00'); pick one from zoodex_preorder_times.",
-      input: { vendor_slug: z.string(), specified_date: z.string() },
+      description:
+        "Schedule a vendor's part of the cart for a later time slot, or set it back to as-soon-as-possible (asap=true). " +
+        "Give day + time (e.g. day='tomorrow', time='13:00') or an exact specified_date from zoodex_preorder_times. " +
+        "The slot is checked against the vendor's available slots; vendors with pre_order_required need one before checkout.",
+      input: {
+        vendor_slug: z.string(),
+        day: z.enum(["today", "tomorrow"]).optional(),
+        time: z.string().optional().describe("Slot start, e.g. '13:00' or '13:30' (30-minute windows)."),
+        specified_date: z.string().optional().describe("Exact Jalali slot, e.g. '1405/09/08 13:00:00'."),
+        asap: z.boolean().default(false).describe("Clear the schedule and deliver as soon as possible (not allowed when the vendor requires pre-order)."),
+      },
       annotations: WRITE,
     },
-    async ({ vendor_slug, specified_date }) => {
+    async ({ vendor_slug, day, time, specified_date, asap }) => {
       const cartToken = await ensureCartToken(ctx);
-      const res: any = await client.post("v3/order-cart/vendors/pre-order", { cart_token: cartToken, vendor_slug, specified_date }, { auth: "optional" });
-      return { message: res?.message, cart: cartView(await fetchCart()) };
+      const info = await getPreorderInfo(client, vendor_slug);
+      let slot: string | null = null;
+      if (asap) {
+        if (info.pre_order_required) throw new Error(`${vendor_slug} only takes pre-orders right now, so it can't be set to ASAP. Pick a slot instead.`);
+      } else {
+        if (!day && !time && !specified_date) throw new Error("Pass day + time (or specified_date), or asap=true.");
+        slot = resolveSlot(info, { day, time, specified_date }).specified_date;
+      }
+      const res: any = await client.post("v3/order-cart/vendors/pre-order", { cart_token: cartToken, vendor_slug, specified_date: slot }, { auth: "optional" });
+      const cart = cartView(await fetchCart());
+      const mine = (cart as any).vendors?.find((v: any) => v.vendor?.slug === vendor_slug);
+      return {
+        message: res?.message,
+        vendor_slug,
+        scheduled_for: slot ?? "asap",
+        ...(mine ? {} : { warning: "This vendor has nothing in the cart yet; the schedule applies once items are added." }),
+        cart,
+      };
     },
   );
 

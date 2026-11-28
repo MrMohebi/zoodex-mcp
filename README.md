@@ -14,6 +14,8 @@ It calls the Zoodex REST API (`https://api.zoodex.ir/api/`), with the same heade
 - **Best discounts**: `zoodex_find_best_deals` scans Food Party, pickup parties, discounted items, specials, cash back, Pack Land and Golden Off in one call. With an optional query it also searches for discounted products. It ranks the results by discount %, money saved, or final price. Personal discount codes, vendor coupons for your cart, store credit and discount-code checks are separate tools.
 - **Login**: SMS one-time code or password, with captcha support. You can also import an existing browser session. Items added to the cart while logged out are merged into your account when you log in.
 - **Refresh tokens**: the access token is refreshed automatically shortly before it expires and whenever the API returns 401. Concurrent requests share one refresh, and the original request is replayed with its real method and body. If the refresh token is revoked, you get a clear "log in again" message.
+- **Supermarket ordering**: list nearby supermarkets, browse city-wide or per-store categories, search inside a store, and compare one item across all supermarkets by **price per kg or litre**. Results skip closed stores and show stock, units and minimum orders. Groceries go into the same cart as food.
+- **Pre-ordering (scheduled delivery)**: see today's and tomorrow's 30-minute slots, schedule by day + time (`tomorrow 13:00`) or go back to ASAP. Vendors that only take pre-orders are flagged when you add an item, and checkout won't proceed until a slot is set.
 - **Cart**: add, update or remove items (varieties, additionals, notes), remove a vendor, empty the cart, pre-order, vendor notes, delivery fee, order again, and Zoodex Plus.
 - **Checkout**: lists payment options (online, cash, wallet keys), courier or pickup, discount codes, wallet use and store credit. `zoodex_place_order` shows a preview first and only places the order when called with `confirm=true`. Online payments return a `bank_url` that you open to pay; you can then check the payment status.
 - **Wallet**: balances (Zoodex credit, other wallets, third-party and store credits), **top-up** through the bank gateway or a credit provider, top-up status, and history.
@@ -40,7 +42,7 @@ On older Claude Code versions, add the marketplace first:
 /plugin install zoodex@zoodex-mcp
 ```
 
-This installs the MCP server and the three skills.
+This installs the MCP server and the four skills.
 
 ### Claude Code (MCP server only)
 
@@ -142,9 +144,13 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | `zoodex_vendor_types` / `zoodex_list_vendors` | Browse vendors by type |
 | `zoodex_vendor_details` | Status, hours, minimum order, delivery fee |
 | `zoodex_vendor_menu` | Menu with prices and discounts (filterable) |
-| `zoodex_market_search` | Supermarket categories and product search |
+| `zoodex_market_list_stores` | Supermarkets serving your location |
+| `zoodex_market_categories` | City-wide or per-store grocery categories |
+| `zoodex_market_browse` | Products by store category, city category or in-store search |
+| `zoodex_market_compare` | Cheapest item across all supermarkets (price per kg/litre) |
 | `zoodex_product_details` | Varieties and additionals |
-| `zoodex_vendor_reviews` / `zoodex_preorder_times` | Reviews and pre-order slots |
+| `zoodex_vendor_reviews` | Reviews |
+| `zoodex_preorder_times` | Pre-order slots (today / tomorrow) and whether pre-order is required |
 | `zoodex_favorites` / `zoodex_toggle_favorite` | Favorites |
 | **Deals & discounts** | |
 | `zoodex_find_best_deals` | Ranked best deals across all discount sections |
@@ -157,7 +163,8 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | `zoodex_cart_view` | Cart with totals |
 | `zoodex_cart_set_item` / `zoodex_cart_remove_item` | Add, update or remove items |
 | `zoodex_cart_remove_vendor` / `zoodex_cart_clear` | Remove a vendor's items or empty the cart |
-| `zoodex_cart_set_preorder` / `zoodex_cart_vendor_note` | Pre-order and vendor note |
+| `zoodex_cart_set_preorder` | Schedule a vendor's order (day + time, or ASAP) |
+| `zoodex_cart_vendor_note` | Note for the vendor |
 | `zoodex_cart_shipping` | Delivery fee to an address |
 | `zoodex_reorder` | Order again |
 | `zoodex_plus` | Zoodex Plus plans, status, add or remove in cart, savings |
@@ -184,7 +191,8 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | --- | --- |
 | `zoodex-food-scoring` | "Which pizza is best?", "rank these burgers", "score this menu". Explains the formula |
 | `zoodex-taste-profile` | First-use taste learning, likes and dislikes, allergies, budget, custom weights |
-| `zoodex-what-to-eat` | "What should I eat?": top 3 personal picks, then cart and checkout preview |
+| `zoodex-what-to-eat` | "What should I eat?": top 3 personal picks, then cart, pre-order time and checkout preview |
+| `zoodex-grocery-shopping` | Shopping lists: cheapest store per item, minimum orders, stock, scheduled delivery |
 
 The skills are generic. Each user gets their own taste, learned from their own account.
 

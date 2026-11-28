@@ -224,6 +224,7 @@ export function registerScoringTools(ctx: Ctx) {
         only_open: z.boolean().default(false).describe("Drop vendors that aren't open right now."),
         exclude_disliked: z.boolean().default(true).describe("Drop items matching your dislikes or avoided vendors (otherwise they get a heavy penalty)."),
         max_per_vendor: z.number().int().min(1).max(50).default(2).describe("Diversity: at most this many results from one vendor."),
+        need_delivery: z.boolean().default(false).describe("The user wants courier delivery: vendors that report they can't deliver right now get a -15 penalty."),
         weights: weightsSchema,
       },
       annotations: READ_ONLY,
@@ -294,14 +295,22 @@ export function registerScoringTools(ctx: Ctx) {
         .slice(0, args.max_candidates);
       if (!rows.length) return { city, scored: 0, message: "No buyable candidates found. Try another query or use_deals=true." };
 
-      // 3. Vendor stats (ratings, rating counts, type, popularity proxy).
+      // 3. Vendor stats (ratings, rating counts, type, popularity proxy) and best-selling dishes.
       const slugs = [...new Set(rows.map((r) => r.vendorSlug as string))].slice(0, 30);
       const stats = new Map<string, any>();
+      /** Per vendor: ids of dishes the menu tags "popular" (پرفروش). Missing = menu not checked. */
+      const bestSellers = new Map<string, Set<number>>();
       await mapLimit(slugs, 5, async (slug) => {
-        const [brief, comments]: any[] = await Promise.all([
+        const [brief, comments, menu]: any[] = await Promise.all([
           client.get(path("v3/vendors/details/brief/{slug}", { slug }), { query: coords }).catch(() => null),
           client.get(path("v3/vendors/comments/{slug}", { slug }), { query: { offset: 0, limit: 1 } }).catch(() => null),
+          // Search results don't carry the best-seller tag; the vendor menu does. Skip grocery stores (huge menus, excluded anyway).
+          args.vendor_slug === slug ? Promise.resolve(null) : client.get(path("v3/vendors/products/{slug}", { slug }), { auth: "optional" }).catch(() => null),
         ]);
+        if (!NON_MEAL_VENDOR_TYPES.has(brief?.vendor_type)) {
+          const cats = Array.isArray(menu) ? menu : (menu?.data ?? null);
+          if (cats) bestSellers.set(slug, new Set(cats.flatMap((c: any) => (c.products ?? []).filter((p: any) => (p.filters ?? []).includes("popular")).map((p: any) => p.id))));
+        }
         stats.set(slug, {
           title: brief?.title,
           type: brief?.vendor_type,
@@ -317,6 +326,7 @@ export function registerScoringTools(ctx: Ctx) {
       // 4. Score.
       const med = median(rows.map((r) => r.variety.final_price_toman ?? 0));
       const scored = [];
+      let skippedClosed = 0;
       for (const r of rows) {
         const st = stats.get(r.vendorSlug as string) ?? {};
         const ratingCount = Number(st.rates?.total_count ?? 0);
@@ -324,26 +334,39 @@ export function registerScoringTools(ctx: Ctx) {
         // Same measure for every vendor: number of customer reviews (the API exposes no order counts).
         // "reach" from search is only a fallback when a vendor reports no reviews at all.
         const orderProxy = st.comment_count || ratingCount || vendorPoint.get(r.vendorSlug as string) || 0;
-        const pop = popularity(orderProxy);
+        const ownTag = Array.isArray(r.raw?.filters) && r.raw.filters.includes("popular");
+        const menuSet = bestSellers.get(r.vendorSlug as string);
+        const bestSeller = args.vendor_slug ? ownTag : menuSet ? menuSet.has(r.view.product_id) || ownTag : ownTag ? true : undefined;
+        const pop = popularity(orderProxy, bestSeller);
         const t = taste(profile, { title: r.view.title, description: r.view.description, vendorSlug: r.vendorSlug, vendorType: st.type, productId: r.view.product_id });
         const v = value(r.variety.discount_percent, r.variety.final_price_toman ?? 0, med);
         // Grocery stores (butcher, supermarket...) sell ingredients, not meals: skip them unless scoring that vendor's menu.
         if (!args.vendor_slug && NON_MEAL_VENDOR_TYPES.has(st.type)) continue;
+        // Temporarily closed vendors can't take orders at all (not even pre-orders).
+        if (st.closed_reason) {
+          skippedClosed++;
+          continue;
+        }
         const isOpen = !r.vendorStatus || r.vendorStatus === "OPEN";
         const overBudget = !!budget && (r.variety.final_price_toman ?? 0) > budget;
         if (args.only_open && !isOpen) continue;
         if (args.exclude_disliked && (t.disliked || t.avoidedVendor)) continue;
-        const s = finalScore({ quality: q.value, popularity: pop, taste: t, value: v.value, isOpen, overBudget }, weights);
+        const noDelivery = args.need_delivery && st.can_delivery === false;
+        const s = finalScore({ quality: q.value, popularity: pop, taste: t, value: v.value, isOpen, overBudget, noDelivery }, weights);
 
         const reasons: string[] = [];
         reasons.push(q.count ? `vendor ${q.observed?.toFixed(1)}★ from ${q.count} ratings → fair rating ${q.rating.toFixed(2)}★ (${confidenceLabel(q.count)} confidence)` : "vendor has no ratings yet (treated as average)");
         if (orderProxy) reasons.push(`${orderProxy} customer reviews (popularity)`);
-        if (t.matched_dish) reasons.push(`similar to "${t.matched_dish}" you ordered before`);
+        if (bestSeller) reasons.push("best seller at this vendor (پرفروش)");
+        // Only mention taste matches that actually moved the score (a single shared word like "چلو" doesn't).
+        if (t.matched_dish && t.parts.dish >= 0.3) reasons.push(`similar to "${t.matched_dish}" you ordered before`);
         if (t.parts.vendor > 0) reasons.push("you've ordered from this vendor before");
         if (t.matched_like) reasons.push(`matches your like "${t.matched_like}"`);
         if (t.parts.favorite) reasons.push("in your favorites");
         if (r.variety.discount_percent) reasons.push(`${r.variety.discount_percent}% off`);
         if (med) reasons.push(`price ${r.variety.final_price_toman} vs. median ${Math.round(med)} toman`);
+        if (st.can_delivery === false) reasons.push("vendor reports it can't deliver to you right now (pickup may still work)");
+        if (r.vendorStatus && r.vendorStatus !== "OPEN") reasons.push("pre-order only right now: choose a time with zoodex_cart_set_preorder");
 
         scored.push({
           score: s.score,
@@ -351,6 +374,7 @@ export function registerScoringTools(ctx: Ctx) {
           variety_id: r.variety.variety_id,
           product_id: r.view.product_id,
           vendor: { slug: r.vendorSlug, title: st.title ?? r.view.vendor?.title, status: r.vendorStatus, min_order_toman: st.min_order_toman, can_delivery: st.can_delivery },
+          best_seller: bestSeller,
           price_toman: r.variety.price_toman,
           final_price_toman: r.variety.final_price_toman,
           discount_percent: r.variety.discount_percent,
@@ -377,6 +401,7 @@ export function registerScoringTools(ctx: Ctx) {
         median_price_toman: med ? Math.round(med) : undefined,
         candidates_scored: scored.length,
         vendors_compared: perVendor.size,
+        ...(skippedClosed ? { skipped_temporarily_closed: skippedClosed } : {}),
         results: diverse.slice(0, args.limit),
       };
     },

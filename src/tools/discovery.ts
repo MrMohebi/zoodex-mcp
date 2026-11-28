@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { menu, product, stripNoise, TOMAN_PER_RIAL_NOTE, toToman, vendor } from "../format.js";
+import { getPreorderInfo, slotSummary } from "../preorder.js";
 import { type Ctx, defineTool, pagination, path, READ_ONLY, WRITE } from "./helpers.js";
 
 export const filterSchema = z
@@ -170,6 +171,7 @@ export function registerDiscoveryTools(ctx: Ctx) {
         client.get(path("v3/vendors/shipping/{slug}", { slug: vendor_slug }), { query: { latitude, longitude } }).catch(() => null),
       ]);
       return {
+        ...(info?.close_store_reason ? { temporarily_closed: `${info.close_store_reason}: this vendor can't take orders right now.` } : {}),
         vendor: stripNoise(info),
         // The API answers price -1 when it can't quote delivery to this location right now.
         delivery_fee_toman: delivery && typeof delivery.price === "number" && delivery.price >= 0 ? toToman(delivery.price) : null,
@@ -186,7 +188,7 @@ export function registerDiscoveryTools(ctx: Ctx) {
       title: "Vendor menu",
       description:
         "Get a restaurant/cafe menu grouped by category with prices and discounts. Filter with `query`, `category` or only_discounted. " +
-        "For supermarkets use zoodex_market_search instead. " +
+        "For supermarkets use zoodex_market_categories / zoodex_market_browse instead. " +
         TOMAN_PER_RIAL_NOTE,
       input: {
         vendor_slug: z.string(),
@@ -201,35 +203,6 @@ export function registerDiscoveryTools(ctx: Ctx) {
       const res: any = await client.get(path("v3/vendors/products/{slug}", { slug: vendor_slug }), { auth: "optional" });
       const categories = Array.isArray(res) ? res : (res?.data ?? []);
       return { vendor_slug, ...menu(categories, { query, category, onlyDiscounted: only_discounted, maxItems: max_items }) };
-    },
-  );
-
-  defineTool(
-    ctx,
-    "zoodex_market_search",
-    {
-      title: "Supermarket search & categories",
-      description: "Search products inside a supermarket vendor, or list its categories (omit query). Use category_id to list a category's products.",
-      input: {
-        vendor_slug: z.string(),
-        query: z.string().optional().describe("At least 3 characters."),
-        category_id: z.number().int().optional(),
-        ...pagination,
-      },
-      annotations: READ_ONLY,
-    },
-    async ({ vendor_slug, query, category_id, offset, limit }) => {
-      const coords = session.coordinates;
-      if (!query && category_id === undefined) {
-        const cats: any = await client.get(path("v3/vendors/markets/{slug}/categories", { slug: vendor_slug }), { query: coords });
-        return { vendor_slug, categories: stripNoise(cats) };
-      }
-      const search = query && query.length > 2 ? query : undefined;
-      const res: any =
-        category_id !== undefined
-          ? await client.get(path("v3/vendors/markets/{slug}/categories/{menuId}/products", { slug: vendor_slug, menuId: category_id }), { query: { offset, limit, search } })
-          : await client.get(path("v3/vendors/markets/{slug}/search", { slug: vendor_slug }), { query: { offset, limit, search } });
-      return { vendor_slug, total: res?.meta?.total_count, has_more: res?.meta ? !res.meta.last_page : undefined, products: (res?.data ?? []).map(product) };
     },
   );
 
@@ -271,11 +244,13 @@ export function registerDiscoveryTools(ctx: Ctx) {
     "zoodex_preorder_times",
     {
       title: "Pre-order time slots",
-      description: "Available pre-order (scheduled delivery) slots for a vendor. Pass one to zoodex_cart_set_preorder.",
+      description:
+        "Scheduled-delivery slots for a vendor (today and tomorrow, 30-minute windows). pre_order_required=true means the vendor ONLY takes " +
+        "pre-orders right now (closed, or outside its hours): a slot must be set with zoodex_cart_set_preorder before checkout.",
       input: { vendor_slug: z.string() },
       annotations: READ_ONLY,
     },
-    async ({ vendor_slug }) => stripNoise(await client.get(path("v3/vendors/details/pre-order/{slug}", { slug: vendor_slug }))),
+    async ({ vendor_slug }) => slotSummary(await getPreorderInfo(client, vendor_slug)),
   );
 
   defineTool(

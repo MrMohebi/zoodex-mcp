@@ -35,7 +35,9 @@ defaults: now, delivery, 1 person, no budget limit. Reply in the user's language
 ## 3. Find and rank candidates
 
 - **Specific craving:** call `zoodex_score_foods` with `query` (in Persian, e.g. "پیتزا", "کباب",
-  "سالاد"), `only_open: true` for food now, and `budget_toman` if given.
+  "سالاد"), `only_open: true` for food now, `need_delivery: true` unless they'll pick it up, and
+  `budget_toman` if given. For later ("tomorrow lunch"), don't set `only_open`: pre-order-only vendors
+  are fine.
 - **Vague mood or "surprise me":** call `zoodex_score_foods` with `use_deals: true`, and also run one or
   two queries based on the user's top dishes or vendor types. The profile's `top_dishes` and
   `vendor_types` come from `zoodex_taste_profile` action `view`.
@@ -59,10 +61,15 @@ Flag weak spots honestly: low-confidence ratings, pre-order only, a minimum orde
 
 1. Call `zoodex_product_details` if the dish has additionals. Then call `zoodex_cart_set_item` with the
    item's `variety_id` and the quantity.
-2. Look for savings: `zoodex_vendor_coupons` (then `zoodex_select_coupon`) and `zoodex_my_discount_codes`.
-3. Call `zoodex_checkout_options`, then `zoodex_place_order` with `confirm: false` to get a **preview**.
-   Show the items, total, delivery fee and payment method.
-4. Only after the user explicitly says yes, call `zoodex_place_order` with `confirm: true`. For online
+2. **Timing.** For later ("tomorrow 13:00", "tonight"), or if the add result has `action_needed`
+   (the vendor only takes pre-orders right now):
+   - Call `zoodex_preorder_times`, then `zoodex_cart_set_preorder` with `day` + `time`.
+   - Use `asap: true` to go back to as soon as possible.
+3. Look for savings: `zoodex_vendor_coupons` (then `zoodex_select_coupon`) and `zoodex_my_discount_codes`.
+4. Call `zoodex_checkout_options`, then `zoodex_place_order` with `confirm: false` to get a **preview**.
+   Show the items, total, delivery fee, any scheduled time and the payment method. Resolve
+   `blocking_issues` first (for example, a missing pre-order time).
+5. Only after the user explicitly says yes, call `zoodex_place_order` with `confirm: true`. For online
    payment, give the user the `bank_url` and check `zoodex_payment_status` afterwards.
 
 Never pay, top up the wallet or place an order without that explicit confirmation.
