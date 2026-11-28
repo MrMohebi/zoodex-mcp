@@ -2,7 +2,7 @@
 
 **English** · [فارسی](README.fa.md) · [Skills](#skills) · [Examples](docs/EXAMPLES.md) · [Scoring](docs/SCORING.md)
 
-An [MCP](https://modelcontextprotocol.io) server for **[Zoodex](https://zoodex.ir)**, the food and grocery delivery app. It lets Claude (or any MCP client) search restaurants and food, find the best discounts, build a cart, log in, check out, top up the wallet, and track or rate orders. It covers the ordering features of the Zoodex web app.
+An [MCP](https://modelcontextprotocol.io) server for **[Zoodex](https://zoodex.ir)**, the food and grocery delivery app. It works with **Claude Code, Codex, ChatGPT**, Claude Desktop and any other MCP client. It lets the assistant search restaurants and food, find the best discounts, build a cart, log in, check out, top up the wallet, and track or rate orders. It covers the ordering features of the Zoodex web app.
 
 It calls the Zoodex REST API (`https://api.zoodex.ir/api/`), with the same headers, query encoding and auth flow.
 
@@ -44,6 +44,71 @@ On older Claude Code versions, add the marketplace first:
 ```
 
 This installs the MCP server and the five skills (see [Skills](#skills)).
+
+### Codex (plugin: MCP server + skills)
+
+```bash
+codex plugin marketplace add MrMohebi/zoodex-mcp
+codex plugin add zoodex@zoodex-mcp
+```
+
+This installs the MCP server and all five skills into Codex (CLI, IDE extension and app). For the MCP
+server only, without skills:
+
+```bash
+codex mcp add zoodex -- npx -y github:MrMohebi/zoodex-mcp
+```
+
+The same thing in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.zoodex]
+command = "npx"
+args = ["-y", "github:MrMohebi/zoodex-mcp"]
+```
+
+### ChatGPT (remote connector)
+
+ChatGPT connects only to **remote** MCP servers over HTTPS, so run zoodex-mcp in HTTP mode and give
+ChatGPT its URL.
+
+1. **Start the HTTP server** on your machine or a server:
+
+   ```bash
+   npx -y github:MrMohebi/zoodex-mcp --http          # listens on 127.0.0.1:8787
+   ```
+
+   It prints the MCP URL, `http://localhost:8787/mcp/<token>`. The token is generated on first start and
+   saved in `~/.zoodex-mcp/http-token`. You can also set your own with `ZOODEX_HTTP_TOKEN`. **The token
+   is the password to your Zoodex account; keep the URL secret.**
+
+   Or with Docker:
+
+   ```bash
+   docker build -t zoodex-mcp https://github.com/MrMohebi/zoodex-mcp.git
+   docker run -d --name zoodex -p 8787:8787 -v zoodex-data:/data \
+     -e ZOODEX_HTTP_TOKEN="$(openssl rand -base64 32 | tr -d '/+=')" zoodex-mcp
+   docker logs zoodex        # shows the MCP URL
+   ```
+
+2. **Give it a public HTTPS address.** Deploy it behind HTTPS on a server, or tunnel from your machine,
+   for example `cloudflared tunnel --url http://localhost:8787` or `ngrok http 8787`.
+3. **Add it to ChatGPT.** Open **Settings → Apps & Connectors → Advanced settings**, turn on
+   **Developer mode**, then **Create** a connector:
+   - URL: `https://<your-public-host>/mcp/<token>`
+   - Authentication: **No authentication**. The secret token in the URL protects it.
+4. **Use it in a chat.** Enable the connector, then ask: "What are the best food deals right now?",
+   "چی بخورم؟", or attach a photo of your shopping list.
+
+ChatGPT doesn't load `SKILL.md` files, so the server exposes the same workflows through the
+**`zoodex_guide`** tool (and as MCP prompts). The model calls it before multi-step tasks.
+
+**Several users on one server:** set `ZOODEX_HTTP_USERS="ali:<token1>,sara:<token2>"`. Each token gets its
+own Zoodex login, cart and taste profile under `~/.zoodex-mcp/users/<name>/`.
+
+The same HTTP URL also works for other clients that take a remote MCP URL, such as claude.ai custom
+connectors or remote agents. You can send the token as `/mcp/<token>`, as `Authorization: Bearer <token>`,
+or as `?token=`.
 
 ### Claude Code (MCP server only)
 
@@ -119,6 +184,10 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | `ZOODEX_CLIENT_ID` / `ZOODEX_CLIENT_SECRET` | web app's public client | OAuth client used for `grant_type=refresh_token` |
 | `ZOODEX_DEVICE` | `1` | `device` header (1 = desktop web, 2 = mobile web) |
 | `ZOODEX_TIMEOUT_MS` | `20000` | Request timeout |
+| `ZOODEX_TRANSPORT` | `stdio` | `http` is the same as `--http` |
+| `ZOODEX_HTTP_PORT` / `ZOODEX_HTTP_HOST` | `8787` / `127.0.0.1` | HTTP mode listen address (`--public` or `0.0.0.0` to accept outside connections) |
+| `ZOODEX_HTTP_TOKEN` | generated, saved in `~/.zoodex-mcp/http-token` | Secret token for HTTP mode (single user) |
+| `ZOODEX_HTTP_USERS` | – | `name:token,…` for several users, each with their own session |
 
 ## Tools
 
@@ -190,6 +259,8 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | **Scoring & taste** | |
 | `zoodex_score_foods` | Fair 0–100 ranking of dishes (query, vendor menu or current deals) with a breakdown |
 | `zoodex_taste_profile` | View, learn (from order history), edit or reset the per-account taste profile |
+| **Guide** | |
+| `zoodex_guide` | Step-by-step workflow for a task (the skills, for clients without Agent Skills) |
 
 ## Skills
 
@@ -294,8 +365,13 @@ The full formula and the reasoning behind it are in [docs/SCORING.md](docs/SCORI
 
   Symlinks keep the skills up to date with `git pull`. Use `cp -R` instead if you prefer a copy. Put
   them in a project's `.claude/skills/` to enable them for that project only.
-- **Other clients:** each skill is a plain folder with a `SKILL.md`, so any client that supports Agent
-  Skills can load them. The skills need the zoodex MCP server to be connected.
+- **Codex:** `codex plugin add zoodex@zoodex-mcp` installs them (see [Codex](#codex-plugin-mcp-server--skills)). They're
+  the same `skills/` folder.
+- **ChatGPT, Claude Desktop and other clients without Agent Skills:** nothing to install. The server
+  provides the same workflows through the `zoodex_guide` tool, and as MCP prompts (`zoodex_what_to_eat`,
+  `zoodex_shopping_list_photo`, …).
+- **Other clients with Agent Skills:** each skill is a plain folder with a `SKILL.md`, so they can load
+  it directly. The skills need the zoodex MCP server to be connected.
 
 ## Safety
 
@@ -317,7 +393,10 @@ The code is organised like this:
 - `src/session.ts`: the stored session
 - `src/format.ts`: compact views of API responses (rial → toman)
 - `src/scoring.ts`: the food-scoring formula (pure functions) and `src/taste.ts`: per-account taste storage
-- `skills/*`: Claude Code skills; `.claude-plugin/`: plugin and marketplace manifests
+- `skills/*`: the skills (Claude Code, Codex, and `zoodex_guide` for other clients)
+- `.claude-plugin/`: Claude Code plugin and marketplace manifests
+- `.codex-plugin/` and `.agents/plugins/`: Codex plugin and marketplace manifests
+- `src/http.ts`: HTTP mode (ChatGPT / remote); `src/server.ts`: shared server setup; `Dockerfile`
 - `src/tools/*`: tool definitions, grouped by feature
 
 ## License

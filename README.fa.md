@@ -4,7 +4,7 @@
 
 [English](README.md) · **فارسی** · [نمونه‌ها](docs/EXAMPLES.md) · [امتیازدهی](docs/SCORING.md#فرمول-امتیازدهی)
 
-یک سرور [MCP](https://modelcontextprotocol.io) برای **[زودکس](https://zoodex.ir)**، اپلیکیشن سفارش غذا و خرید از سوپرمارکت.
+یک سرور [MCP](https://modelcontextprotocol.io) برای **[زودکس](https://zoodex.ir)**، اپلیکیشن سفارش غذا و خرید از سوپرمارکت. با **Claude Code، Codex، ChatGPT**، Claude Desktop و هر کلاینت MCP دیگه‌ای کار می‌کنه.
 
 با این سرور، Claude (یا هر کلاینت MCP دیگری) می‌تونه این کارها رو برات انجام بده:
 - رستوران و غذا جستجو کنه
@@ -99,6 +99,58 @@
 ```
 
 <div dir="rtl">
+
+### Codex (پلاگین: سرور MCP + Skillها)
+
+</div>
+
+```bash
+codex plugin marketplace add MrMohebi/zoodex-mcp
+codex plugin add zoodex@zoodex-mcp
+```
+
+<div dir="rtl">
+
+سرور MCP و هر پنج Skill رو در Codex (CLI، افزونه‌ی IDE و اپ) نصب می‌کنه. برای نصب فقط سرور MCP، بدون Skillها:
+
+</div>
+
+```bash
+codex mcp add zoodex -- npx -y github:MrMohebi/zoodex-mcp
+```
+
+<div dir="rtl">
+
+### ChatGPT (کانکتور ریموت)
+
+ChatGPT فقط به سرورهای MCP **ریموت** (HTTPS) وصل میشه. پس zoodex-mcp رو در حالت HTTP اجرا کن و آدرسش رو به ChatGPT بده.
+
+۱. **اجرای سرور HTTP** روی سیستم خودت یا یک سرور:
+
+</div>
+
+```bash
+npx -y github:MrMohebi/zoodex-mcp --http      # روی 127.0.0.1:8787
+```
+
+<div dir="rtl">
+
+- آدرس MCP به شکل `http://localhost:8787/mcp/<token>` چاپ میشه.
+- توکن اولین بار ساخته میشه و در `~/.zoodex-mcp/http-token` ذخیره میشه. می‌تونی خودت هم با `ZOODEX_HTTP_TOKEN` تعیینش کنی.
+- **توکن، رمز ورود به حساب زودکس توئه. آدرس رو به کسی نده.**
+- با Docker هم میشه: `docker build -t zoodex-mcp https://github.com/MrMohebi/zoodex-mcp.git` و بعد `docker run -d -p 8787:8787 -v zoodex-data:/data -e ZOODEX_HTTP_TOKEN=... zoodex-mcp`.
+
+۲. **آدرس عمومی HTTPS**: روی یک سرور پشت HTTPS اجراش کن، یا از سیستم خودت تونل بزن، مثلاً `cloudflared tunnel --url http://localhost:8787` یا `ngrok http 8787`.
+
+۳. **افزودن به ChatGPT**: برو به **Settings ← Apps & Connectors ← Advanced settings**، **Developer mode** رو روشن کن و یک کانکتور **Create** کن:
+- آدرس: `https://<your-public-host>/mcp/<token>`
+- Authentication: **No authentication** (توکن مخفی داخل آدرس ازش محافظت می‌کنه)
+
+۴. **استفاده**: کانکتور رو در چت فعال کن و بپرس: «بهترین تخفیف‌های غذا الان چیه؟»، «چی بخورم؟»، یا عکس لیست خریدت رو بفرست.
+
+ChatGPT فایل‌های `SKILL.md` رو بارگذاری نمی‌کنه. برای همین سرور همون روال‌ها رو از طریق ابزار **`zoodex_guide`** (و promptهای MCP) در اختیارش می‌ذاره.
+
+**چند کاربر روی یک سرور**: `ZOODEX_HTTP_USERS="ali:<token1>,sara:<token2>"`. هر توکن ورود، سبد و سلیقه‌ی جدای خودش رو داره.
 
 ### Claude Code (فقط سرور MCP)
 
@@ -256,6 +308,8 @@ node dist/index.js # سرور stdio
 | **امتیازدهی و سلیقه** | |
 | `zoodex_score_foods` | رتبه‌بندی منصفانه‌ی غذاها از ۰ تا ۱۰۰ (بر اساس جستجو، منوی یک فروشگاه یا تخفیف‌های فعلی) با جزئیات امتیاز |
 | `zoodex_taste_profile` | نمایش، یادگیری از سفارش‌ها، ویرایش یا پاک‌کردن پروفایل سلیقه‌ی هر حساب |
+| **راهنما** | |
+| `zoodex_guide` | روال قدم‌به‌قدم یک کار (همون Skillها، برای کلاینت‌هایی که Agent Skills ندارن) |
 
 ## Skillها
 
@@ -357,7 +411,9 @@ for d in zoodex-mcp/skills/*/; do ln -sfn "$PWD/$d" ~/.claude/skills/"$(basename
 
   - با لینک (symlink)، Skillها با `git pull` به‌روز می‌مونن. اگه کپی رو ترجیح میدی از `cp -R` استفاده کن.
   - برای فعال‌کردن فقط در یک پروژه، داخل `.claude/skills/` همون پروژه بذارشون.
-- **کلاینت‌های دیگه**: هر Skill یک پوشه‌ی ساده با فایل `SKILL.md` است، پس هر کلاینتی که Agent Skills رو پشتیبانی کنه می‌تونه ازشون استفاده کنه. سرور MCP زودکس باید وصل باشه.
+- **Codex**: `codex plugin add zoodex@zoodex-mcp` نصبشون می‌کنه. همون پوشه‌ی `skills/` هستن.
+- **ChatGPT و کلاینت‌هایی که Agent Skills ندارن**: لازم نیست چیزی نصب کنی. همین روال‌ها از طریق ابزار `zoodex_guide` و promptهای MCP در دسترسن.
+- **کلاینت‌های دیگه با Agent Skills**: هر Skill یک پوشه‌ی ساده با فایل `SKILL.md` است. سرور MCP زودکس باید وصل باشه.
 
 ## امنیت
 
