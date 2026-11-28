@@ -1,5 +1,7 @@
 # zoodex-mcp
 
+**English** · [فارسی](README.fa.md) · [Examples](docs/EXAMPLES.md)
+
 An [MCP](https://modelcontextprotocol.io) server for **[Zoodex](https://zoodex.ir)**, the food and grocery delivery app. It lets Claude (or any MCP client) search restaurants and food, find the best discounts, build a cart, log in, check out, top up the wallet, and track or rate orders. It covers the ordering features of the Zoodex web app.
 
 It calls the Zoodex REST API (`https://api.zoodex.ir/api/`), with the same headers, query encoding and auth flow.
@@ -65,6 +67,22 @@ Then point your client at `node /path/to/zoodex-mcp/dist/index.js`.
 6. **Wallet**: "add 200,000 toman to my Zoodex wallet". You get a payment link.
 
 The server also provides an `order_food` prompt that runs this whole flow.
+
+### More example prompts
+
+- "What's in Food Party today and until when?"
+- "Cheapest discounted pizza under 300,000 toman, sorted by final price."
+- "Show the menu of `cafeafel`, only discounted items."
+- "Find kebab places with Golden Off that also allow pickup, top rated first."
+- "Do I have any discount codes? Is code `ABC123` valid on my cart?"
+- "Add 2 pistachio waffles with the note 'extra syrup' and apply the best coupon."
+- "Pay from my company credit wallet instead of online."
+- "Reorder my last order and show the new total. Don't pay yet."
+- "Where is my order? It's late, what support options do I have?"
+- "Rate my last order 5 stars for the restaurant and 4 for the courier."
+- Persian works too: «بهترین تخفیف‌های غذا الان چیه؟», «۲۰۰ هزار تومن کیف پولم رو شارژ کن.»
+
+See **[docs/EXAMPLES.md](docs/EXAMPLES.md)** for many more prompts (English and Persian) and worked tool-call flows with sample responses.
 
 ### Using your existing browser login
 
