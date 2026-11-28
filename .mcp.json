@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "zoodex": {
+      "command": "npx",
+      "args": ["-y", "github:MrMohebi/zoodex-mcp"]
+    }
+  }
+}

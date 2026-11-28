@@ -1,0 +1,17 @@
+{
+  "$schema": "https://code.claude.com/schemas/marketplace.json",
+  "name": "zoodex-mcp",
+  "description": "Zoodex food ordering for Claude Code: MCP server plus food scoring and recommendation skills.",
+  "owner": { "name": "MrMohebi", "url": "https://github.com/MrMohebi" },
+  "plugins": [
+    {
+      "name": "zoodex",
+      "source": "./",
+      "description": "Zoodex MCP server (search, deals, cart, checkout, wallet, orders) and skills for fair, personalized food scoring.",
+      "homepage": "https://github.com/MrMohebi/zoodex-mcp",
+      "repository": "https://github.com/MrMohebi/zoodex-mcp",
+      "license": "MIT",
+      "keywords": ["zoodex", "food", "mcp"]
+    }
+  ]
+}

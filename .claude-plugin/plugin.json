@@ -1,0 +1,10 @@
+{
+  "name": "zoodex",
+  "description": "Order food on Zoodex from Claude: search, best deals, cart, checkout, wallet top-up, orders, and fair personalized food scoring skills.",
+  "version": "0.2.0",
+  "author": { "name": "MrMohebi", "url": "https://github.com/MrMohebi" },
+  "homepage": "https://github.com/MrMohebi/zoodex-mcp",
+  "repository": "https://github.com/MrMohebi/zoodex-mcp",
+  "license": "MIT",
+  "keywords": ["zoodex", "food", "food-delivery", "iran", "mcp", "recommendations"]
+}

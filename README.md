@@ -1,6 +1,6 @@
 # zoodex-mcp
 
-**English** · [فارسی](README.fa.md) · [Examples](docs/EXAMPLES.md)
+**English** · [فارسی](README.fa.md) · [Examples](docs/EXAMPLES.md) · [Scoring](docs/SCORING.md)
 
 An [MCP](https://modelcontextprotocol.io) server for **[Zoodex](https://zoodex.ir)**, the food and grocery delivery app. It lets Claude (or any MCP client) search restaurants and food, find the best discounts, build a cart, log in, check out, top up the wallet, and track or rate orders. It covers the ordering features of the Zoodex web app.
 
@@ -19,6 +19,7 @@ It calls the Zoodex REST API (`https://api.zoodex.ir/api/`), with the same heade
 - **Wallet**: balances (Zoodex credit, other wallets, third-party and store credits), **top-up** through the bank gateway or a credit provider, top-up status, and history.
 - **Orders**: current and past orders, details and tracking, support topics and tickets, and rating the vendor, courier and Zoodex.
 - **Location**: cities, place search (geocoding), set your location (with a service-area check), and manage saved addresses.
+- **Fair food scoring and skills**: `zoodex_score_foods` ranks dishes 0–100. It combines a Bayesian rating (a few 5★ votes can't win), popularity from review counts (log-scaled), your taste learned from your own order history, and value (real price first, discount capped). Every result explains its score. The taste profile is saved per account next to the session, and a new user's profile is built automatically on first use. Three Claude Code skills (`zoodex-food-scoring`, `zoodex-taste-profile`, `zoodex-what-to-eat`) use these tools. See [docs/SCORING.md](docs/SCORING.md).
 
 All prices returned by the tools are in **toman**. The API itself uses rials (1 toman = 10 rials), and the tools convert for you.
 
@@ -26,7 +27,22 @@ All prices returned by the tools are in **toman**. The API itself uses rials (1 
 
 Requires Node.js 18.17 or newer.
 
-### Claude Code
+### Claude Code plugin (MCP server + skills)
+
+```bash
+/plugin install zoodex --marketplace MrMohebi/zoodex-mcp
+```
+
+On older Claude Code versions, add the marketplace first:
+
+```bash
+/plugin marketplace add MrMohebi/zoodex-mcp
+/plugin install zoodex@zoodex-mcp
+```
+
+This installs the MCP server and the three skills.
+
+### Claude Code (MCP server only)
 
 ```bash
 claude mcp add zoodex -- npx -y github:MrMohebi/zoodex-mcp
@@ -158,6 +174,19 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | `zoodex_increase_credit` | Top up the wallet (returns a payment link) |
 | `zoodex_credit_providers` / `zoodex_credit_payment_status` | Top-up providers and status |
 | `zoodex_wallet_history` | Wallet transactions |
+| **Scoring & taste** | |
+| `zoodex_score_foods` | Fair 0–100 ranking of dishes (query, vendor menu or current deals) with a breakdown |
+| `zoodex_taste_profile` | View, learn (from order history), edit or reset the per-account taste profile |
+
+## Skills
+
+| Skill | Use it for |
+| --- | --- |
+| `zoodex-food-scoring` | "Which pizza is best?", "rank these burgers", "score this menu". Explains the formula |
+| `zoodex-taste-profile` | First-use taste learning, likes and dislikes, allergies, budget, custom weights |
+| `zoodex-what-to-eat` | "What should I eat?": top 3 personal picks, then cart and checkout preview |
+
+The skills are generic. Each user gets their own taste, learned from their own account.
 
 ## Safety
 
@@ -177,6 +206,8 @@ The code is organised like this:
 - `src/client.ts`: HTTP client (headers, `qs` bracket encoding, Bearer auth, refresh flow)
 - `src/session.ts`: the stored session
 - `src/format.ts`: compact views of API responses (rial → toman)
+- `src/scoring.ts`: the food-scoring formula (pure functions) and `src/taste.ts`: per-account taste storage
+- `skills/*`: Claude Code skills; `.claude-plugin/`: plugin and marketplace manifests
 - `src/tools/*`: tool definitions, grouped by feature
 
 ## License

@@ -13,8 +13,9 @@ import type { Ctx } from "./tools/helpers.js";
 import { registerLocationTools } from "./tools/location.js";
 import { registerOrderTools } from "./tools/orders.js";
 import { registerWalletTools } from "./tools/wallet.js";
+import { registerScoringTools } from "./tools/scoring.js";
 
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 const INSTRUCTIONS = `Zoodex is an Iranian food & grocery delivery app. These tools talk to the real Zoodex API on the user's behalf.
 
@@ -24,7 +25,8 @@ Typical flow:
 3. Cart: zoodex_cart_set_item (variety_id + absolute quantity), zoodex_cart_view, zoodex_vendor_coupons / zoodex_select_coupon.
 4. Login when needed: zoodex_login_start (SMS code) -> zoodex_login_verify. Tokens are stored locally and refreshed automatically.
 5. Checkout: zoodex_checkout_options -> zoodex_place_order confirm=false (preview) -> user confirms -> confirm=true. Give the user bank_url for online payment, then zoodex_payment_status.
-6. Wallet: zoodex_wallet, zoodex_increase_credit (returns bank_url). Orders: zoodex_orders, zoodex_order_details, zoodex_reorder, zoodex_rate_order.
+6. Fair food scoring: zoodex_taste_profile (action='rebuild' learns from order history) then zoodex_score_foods (query / vendor / deals) for a 0-100 score with a breakdown.
+7. Wallet: zoodex_wallet, zoodex_increase_credit (returns bank_url). Orders: zoodex_orders, zoodex_order_details, zoodex_reorder, zoodex_rate_order.
 
 Rules: prices shown by these tools are in toman. Never place an order or start a payment without explicit user confirmation of items, total and payment method. Search queries work best in Persian.`;
 
@@ -42,6 +44,7 @@ async function main() {
   registerCheckoutTools(ctx);
   registerOrderTools(ctx);
   registerWalletTools(ctx);
+  registerScoringTools(ctx);
 
   server.registerPrompt(
     "order_food",
