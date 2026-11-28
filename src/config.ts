@@ -13,7 +13,9 @@ export const config = {
   /** Public web app. Payment gateways redirect back here after a payment. */
   webUrl: (env.ZOODEX_WEB_URL ?? "https://zoodex.ir").replace(/\/+$/, ""),
   /** Where tokens, cart token, city and location are persisted between runs. */
-  sessionFile: env.ZOODEX_SESSION_FILE ?? path.join(os.homedir(), ".zoodex-mcp", "session.json"),
+  get sessionFile(): string {
+    return env.ZOODEX_SESSION_FILE ?? path.join(os.homedir(), ".zoodex-mcp", "session.json");
+  },
   /** City used until the user picks one. */
   defaultCity: env.ZOODEX_CITY ?? "kerman",
   /** 1 = desktop web, 2 = mobile web (same value the web app sends in the `device` header). */

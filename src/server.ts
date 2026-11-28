@@ -16,7 +16,7 @@ import { registerOrderTools } from "./tools/orders.js";
 import { registerScoringTools } from "./tools/scoring.js";
 import { registerWalletTools } from "./tools/wallet.js";
 
-export const VERSION = "0.6.0";
+export const VERSION = "0.7.0";
 
 export const INSTRUCTIONS = `Zoodex is an Iranian food & grocery delivery app. These tools talk to the real Zoodex API on the user's behalf.
 

@@ -1,12 +1,56 @@
 # zoodex-mcp
 
-**English** · [فارسی](README.fa.md) · [Skills](#skills) · [Examples](docs/EXAMPLES.md) · [Scoring](docs/SCORING.md)
+**English** · [فارسی](README.fa.md) · [Hosted](#hosted-server-zoodexm17ixyz) · [Skills](#skills) · [Examples](docs/EXAMPLES.md) · [Scoring](docs/SCORING.md)
 
 An [MCP](https://modelcontextprotocol.io) server for **[Zoodex](https://zoodex.ir)**, the food and grocery delivery app. It works with **Claude Code, Codex, ChatGPT**, Claude Desktop and any other MCP client. It lets the assistant search restaurants and food, find the best discounts, build a cart, log in, check out, top up the wallet, and track or rate orders. It covers the ordering features of the Zoodex web app.
 
 It calls the Zoodex REST API (`https://api.zoodex.ir/api/`), with the same headers, query encoding and auth flow.
 
 > "Find me the cheapest discounted pizza near Azadi Square, add two to my cart and show me the checkout."
+
+## Hosted server: zoodex.m17i.xyz
+
+A public instance runs on Cloudflare Workers at **https://zoodex.m17i.xyz/mcp**, so you don't have to
+install anything. It works with **ChatGPT**, Claude (claude.ai and Claude Code), Codex and any client
+that accepts a remote MCP URL.
+
+1. **Add `https://zoodex.m17i.xyz/mcp`** to your client. Without a key you can already search, browse
+   menus and see deals.
+2. **Ask it to log you in to Zoodex**, with your password or an SMS code. The login answer contains your
+   **personal URL** `https://zoodex.m17i.xyz/mcp/zx_…`.
+3. **Replace the URL in your client with the personal one.** You stay logged in. Tokens are refreshed
+   automatically, and if you logged in with a password the server can log you back in by itself.
+
+| Client | How to add it |
+| --- | --- |
+| ChatGPT | Settings → Apps & Connectors → Advanced settings → **Developer mode** → Create. URL: your personal URL, Authentication: **No authentication** |
+| Claude Code | `claude mcp add --transport http zoodex https://zoodex.m17i.xyz/mcp/zx_…` |
+| Codex | `~/.codex/config.toml`: `[mcp_servers.zoodex]` + `url = "https://zoodex.m17i.xyz/mcp/zx_…"` |
+| claude.ai / Claude Desktop | Settings → Connectors → Add custom connector, with your personal URL |
+
+**Where your data lives.** Your personal key stays on your side: in the URL you saved in the client, or
+as an `X-Zoodex-Key` / `Authorization: Bearer` header. The server keeps your Zoodex session (tokens, cart,
+location, taste profile) in Cloudflare KV, **AES-256-GCM encrypted with a key derived from your personal
+key**. Without your key it can't be read, and the server holds no secrets of its own. Zoodex rotates
+refresh tokens, so the current ones are kept there in encrypted form rather than in your client config.
+The personal key works like a password: keep it private. If it leaks, log in again to get a new one.
+Unused sessions expire after 180 days.
+
+**Password in headers instead.** Clients that can send headers may skip the personal key and send
+`X-Zoodex-Mobile` + `X-Zoodex-Password` (or Basic auth) with every request. The password then stays in
+your local client config. ChatGPT can't send custom headers, so use the personal URL there.
+
+### Deploy your own
+
+```bash
+git clone https://github.com/MrMohebi/zoodex-mcp.git && cd zoodex-mcp && npm install
+npx wrangler kv namespace create ZOODEX_KV    # put the id into wrangler.toml
+# edit routes in wrangler.toml (your domain), then:
+npm run worker:deploy
+```
+
+No secrets are needed. `src/worker.ts` is the Worker entry point. It runs the same tools as the local
+server, with state in KV instead of files.
 
 ## Features
 
@@ -69,8 +113,9 @@ args = ["-y", "github:MrMohebi/zoodex-mcp"]
 
 ### ChatGPT (remote connector)
 
-ChatGPT connects only to **remote** MCP servers over HTTPS, so run zoodex-mcp in HTTP mode and give
-ChatGPT its URL.
+The easiest way is the hosted server: see [Hosted server](#hosted-server-zoodexm17ixyz). To run your own HTTP
+server instead (on your machine or a VPS), use the steps below. ChatGPT connects only to **remote** MCP
+servers over HTTPS, so run zoodex-mcp in HTTP mode and give ChatGPT its URL.
 
 1. **Start the HTTP server** on your machine or a server:
 
@@ -397,6 +442,7 @@ The code is organised like this:
 - `.claude-plugin/`: Claude Code plugin and marketplace manifests
 - `.codex-plugin/` and `.agents/plugins/`: Codex plugin and marketplace manifests
 - `src/http.ts`: HTTP mode (ChatGPT / remote); `src/server.ts`: shared server setup; `Dockerfile`
+- `src/worker.ts` + `wrangler.toml`: Cloudflare Worker (zoodex.m17i.xyz); `src/vfs.ts`: file API (disk on Node, encrypted KV state on Workers)
 - `src/tools/*`: tool definitions, grouped by feature
 
 ## License

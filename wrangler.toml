@@ -1,0 +1,20 @@
+# Cloudflare Worker deployment of the Zoodex MCP server (remote MCP over Streamable HTTP).
+# Deploy: npm run worker:deploy   (no secrets needed; users log in through the MCP and get a personal key)
+name = "zoodex-mcp"
+main = "src/worker.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+routes = [{ pattern = "zoodex.m17i.xyz", custom_domain = true }]
+
+# Encrypted per-user state (Zoodex tokens, cart, location, taste profile).
+[[kv_namespaces]]
+binding = "ZOODEX_KV"
+id = "ea7995dbc84f4153b7cf984795d4cfd0"
+
+[vars]
+ALLOW_HEADER_LOGIN = "true"
+
+[observability]
+enabled = true

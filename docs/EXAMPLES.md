@@ -14,6 +14,8 @@ Prices are always in **toman**.
 
 ### Getting started
 
+- *(hosted server, first time)* "Log me in to Zoodex with my password." The answer includes your personal URL `https://zoodex.m17i.xyz/mcp/zx_…`. Put it in your client's MCP settings to stay logged in.
+
 - "Which cities does Zoodex cover? Set mine to Kerman."
 - "I'm at Azadi Square in Kerman, use that as my location."
 - "Log me in with 0912xxxxxxx." *(Claude asks you for the SMS code.)*

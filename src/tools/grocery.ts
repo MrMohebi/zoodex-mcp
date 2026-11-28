@@ -1,8 +1,8 @@
-import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { cart as cartView, parseSize, product, TOMAN_PER_RIAL_NOTE, toToman, unitPrice } from "../format.js";
 import { normalizeText, tokens } from "../scoring.js";
+import { vfs } from "../vfs.js";
 import { type Ctx, defineTool, ensureCartToken, path as apiPath, READ_ONLY, WRITE } from "./helpers.js";
 
 /**
@@ -137,7 +137,7 @@ export function registerGroceryTools(ctx: Ctx) {
     }
     let cached: Record<string, { lat: number; lng: number }> = {};
     try {
-      const c = JSON.parse(fs.readFileSync(cacheFile(), "utf8"));
+      const c = JSON.parse(vfs().read(cacheFile()) ?? "{}");
       if (Date.now() - new Date(c.at).getTime() < STORE_CACHE_DAYS * 86_400_000) cached = c.coords ?? {};
     } catch {
       /* no cache yet */
@@ -150,8 +150,7 @@ export function registerGroceryTools(ctx: Ctx) {
       if (Number.isFinite(lat) && Number.isFinite(lng) && lat && lng) cached[v.slug] = { lat, lng };
     });
     if (missing.length) {
-      fs.mkdirSync(path.dirname(cacheFile()), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(cacheFile(), JSON.stringify({ at: new Date().toISOString(), coords: cached }), { mode: 0o600 });
+      vfs().write(cacheFile(), JSON.stringify({ at: new Date().toISOString(), coords: cached }));
     }
     return listed
       .filter((v) => cached[v.slug])

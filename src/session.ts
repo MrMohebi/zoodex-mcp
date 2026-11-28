@@ -1,5 +1,4 @@
-import fs from "node:fs";
-import path from "node:path";
+import { vfs } from "./vfs.js";
 import { config, FALLBACK_CITY } from "./config.js";
 
 export interface SessionCity {
@@ -34,7 +33,7 @@ export interface SessionData {
   addressId?: number;
   user?: SessionUser;
   /** Password saved in the OS credential store for automatic re-login (the password itself is never stored here). */
-  rememberedLogin?: { mobile: string; store: "keychain" | "secret-service" | "file"; since: string };
+  rememberedLogin?: { mobile: string; store: "keychain" | "secret-service" | "file" | "external"; since: string };
   /** Last login step, so verify can be called without repeating the mobile number. */
   pendingLogin?: { mobile: string; isNew: boolean; codeLength?: number; at: string };
   updatedAt?: string;
@@ -63,8 +62,8 @@ export class Session {
   /** Reload if another process wrote the session file since we last saw it (e.g. a login done in another client). */
   private syncFromDisk(): void {
     try {
-      const m = fs.statSync(this.file).mtimeMs;
-      if (m > this.seenMtime) this.data = this.load();
+      const m = vfs().mtime(this.file);
+      if (m !== undefined && m > this.seenMtime) this.data = this.load();
     } catch {
       /* no file yet */
     }
@@ -117,8 +116,9 @@ export class Session {
   private load(): SessionData {
     const fallback: SessionData = { city: { slug: config.defaultCity } };
     try {
-      const raw = fs.readFileSync(this.file, "utf8");
-      this.seenMtime = fs.statSync(this.file).mtimeMs;
+      const raw = vfs().read(this.file);
+      if (raw === undefined) return fallback;
+      this.seenMtime = vfs().mtime(this.file) ?? 0;
       const parsed = JSON.parse(raw) as SessionData;
       return { ...fallback, ...parsed, city: parsed.city ?? fallback.city };
     } catch {
@@ -128,10 +128,7 @@ export class Session {
 
   private save(): void {
     this.data.updatedAt = new Date().toISOString();
-    fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, this.file);
-    this.seenMtime = fs.statSync(this.file).mtimeMs;
+    vfs().write(this.file, JSON.stringify(this.data, null, 2));
+    this.seenMtime = vfs().mtime(this.file) ?? Date.now();
   }
 }

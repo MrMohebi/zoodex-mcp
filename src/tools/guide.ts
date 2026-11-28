@@ -1,6 +1,5 @@
-import fs from "node:fs";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { SKILLS } from "../generated/skills.js";
 import { type Ctx, defineTool, READ_ONLY } from "./helpers.js";
 
 /**
@@ -8,8 +7,6 @@ import { type Ctx, defineTool, READ_ONLY } from "./helpers.js";
  * Clients with native Agent Skills (Claude Code, Codex) load SKILL.md directly; clients without
  * them (ChatGPT, Claude Desktop, other MCP clients) get the same workflows through this tool.
  */
-
-const SKILLS_DIR = fileURLToPath(new URL("../../skills/", import.meta.url));
 
 export const GUIDE_TOPICS = {
   what_to_eat: "zoodex-what-to-eat",
@@ -21,7 +18,8 @@ export const GUIDE_TOPICS = {
 type Topic = keyof typeof GUIDE_TOPICS;
 
 export function readSkill(topic: Topic): { description: string; body: string } {
-  const raw = fs.readFileSync(`${SKILLS_DIR}${GUIDE_TOPICS[topic]}/SKILL.md`, "utf8");
+  const raw = SKILLS[GUIDE_TOPICS[topic]];
+  if (!raw) throw new Error(`Skill ${GUIDE_TOPICS[topic]} is not bundled.`);
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(raw);
   const front = m?.[1] ?? "";
   const body = (m?.[2] ?? raw).trim();

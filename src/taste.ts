@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
 import path from "node:path";
 import { emptyProfile, type TasteProfile } from "./scoring.js";
 import type { Session } from "./session.js";
+import { vfs } from "./vfs.js";
 
 /**
  * Taste profiles live next to the session file, one per account:
@@ -30,7 +30,9 @@ export function tasteFile(session: Session): string {
 
 function read(file: string): TasteProfile | undefined {
   try {
-    return { ...emptyProfile(), ...(JSON.parse(fs.readFileSync(file, "utf8")) as TasteProfile) };
+    const raw = vfs().read(file);
+    if (raw === undefined) return undefined;
+    return { ...emptyProfile(), ...(JSON.parse(raw) as TasteProfile) };
   } catch {
     return undefined;
   }
@@ -54,10 +56,7 @@ export function loadTaste(session: Session): TasteProfile {
 
 export function saveTaste(session: Session, p: TasteProfile): void {
   const file = tasteFile(session);
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ ...p, account: accountKey(session) }, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  vfs().write(file, JSON.stringify({ ...p, account: accountKey(session) }, null, 2));
 }
 
 /** Does the learned part need (re)building for this logged-in user? */

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { z } from "zod";
 import { extractMessage } from "../client.js";
+import { requestHooks } from "../hooks.js";
 import { deletePassword, loadPassword, savePassword, storeDescription } from "../credentials.js";
 import { address } from "../format.js";
 import { type Ctx, defineTool, DESTRUCTIVE, normalizeMobile, RawContent, READ_ONLY, toLatinDigits, WRITE } from "./helpers.js";
@@ -69,6 +70,7 @@ export function enableAutoRelogin(ctx: Ctx) {
 }
 
 const loginResult = (ctx: Ctx, identity: any, mobile: string, extra: Record<string, unknown> = {}) => ({
+  ...(requestHooks().loginExtras?.() ?? {}),
   logged_in: true,
   mobile: identity.mobile ?? mobile,
   full_name: identity.full_name || null,
@@ -321,7 +323,7 @@ export function registerAuthTools(ctx: Ctx) {
         user: { mobile: identity?.mobile, full_name: identity?.full_name, default_address_id: identity?.default_address_id },
         addressId: session.state.addressId ?? identity?.default_address_id,
       });
-      return { logged_in: true, mobile: identity?.mobile, full_name: identity?.full_name, token_expires_at: client.tokenExpiry()?.toISOString() ?? null };
+      return { ...(requestHooks().loginExtras?.() ?? {}), logged_in: true, mobile: identity?.mobile, full_name: identity?.full_name, token_expires_at: client.tokenExpiry()?.toISOString() ?? null };
     },
   );
 
