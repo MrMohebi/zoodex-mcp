@@ -233,31 +233,38 @@ export function registerDealTools(ctx: Ctx) {
     "zoodex_my_discount_codes",
     {
       title: "My discount codes & prizes",
-      description: "Personal discount (offer) codes and prizes on the account. Use a code with zoodex_check_offer_code or pass it as offer_code to zoodex_place_order.",
-      input: {},
+      description:
+        "Personal discount codes ('offer' tab in the app) and prize coupons ('coupon' tab, e.g. lucky-wheel or campaign rewards) on the account. " +
+        "Use a code with zoodex_check_offer_code or pass it as offer_code to zoodex_place_order. Expired coupons are hidden unless include_expired=true.",
+      input: {
+        include_expired: z.boolean().default(false),
+        limit: z.number().int().min(1).max(100).default(30),
+      },
       annotations: READ_ONLY,
     },
-    async () => {
-      const [codes, prizes]: any[] = await Promise.all([
-        client.get("v3/offer/user/index", { auth: "required" }),
-        client.get("v3/users/prizes/", { auth: "required", query: { offset: 0, limit: 20 } }).catch(() => null),
-      ]);
-      const list = codes?.data ?? codes ?? [];
+    async ({ include_expired, limit }) => {
+      // Same calls as the app's /user/off-codes page (useUserOffcodesService.getPrizesList).
+      const fetchType = (type: "offer" | "coupon") =>
+        client.get("v3/users/prizes/", { auth: "required", query: { type, offset: 0, limit } }).then((r: any) => (Array.isArray(r) ? r : (r?.data ?? [])));
+      const [offers, coupons] = await Promise.all([fetchType("offer"), fetchType("coupon")]);
+      const isExpired = (c: any) => /منقضی/.test(String(c.expire_text ?? "")) || c.status === "expired";
+      const keep = (c: any) => include_expired || !isExpired(c);
+      const view = (c: any) => ({
+        id: c.id,
+        code: c.code ?? undefined,
+        title: c.title,
+        rule: c.rule_title ?? undefined,
+        expires: c.expire_text ?? c.expired_at ?? undefined,
+        status: c.status,
+        vendor: c.vendor ? { slug: c.vendor.slug, title: c.vendor.title } : (c.specific_store_slug ? { slug: c.specific_store_slug, title: c.specific_store } : undefined),
+        ...(c.discount !== undefined ? { discount: c.discount } : {}),
+        ...(c.fail_reason ? { not_usable_because: c.fail_reason } : {}),
+      });
       return {
-        codes: (Array.isArray(list) ? list : []).map((c: any) => ({
-          code: c.code,
-          title: c.title,
-          category: c.category_title,
-          discount: c.discount,
-          type: c.type,
-          remaining_uses: c.count,
-          only_for_vendor: c.specific_store || c.specific_store_slug || undefined,
-          min_purchase: c.purchase_rules_from,
-          max_purchase: c.purchase_rules_to,
-          expires_at: c.expired_at,
-          status: c.status,
-        })),
-        prizes: prizes ? annotateMoney(stripNoise(prizes?.data ?? prizes)) : undefined,
+        discount_codes: offers.filter(keep).map(view),
+        prize_coupons: coupons.filter(keep).map(view),
+        hidden_expired: include_expired ? 0 : [...offers, ...coupons].filter(isExpired).length,
+        note: "Prize coupons tied to a vendor are applied with zoodex_vendor_coupons / zoodex_select_coupon once that vendor's items are in the cart.",
       };
     },
   );
