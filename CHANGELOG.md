@@ -1,0 +1,25 @@
+# Changelog
+
+## 0.7.0 (2026-11-28)
+
+First tagged release.
+
+- **Hosted server** on Cloudflare Workers: https://zoodex.m17i.xyz/mcp. Log in through the MCP to get a personal
+  URL. Each user's state is encrypted in KV with a key derived from their personal key, and the server needs no
+  secrets of its own.
+- **Docker image** `ghcr.io/mrmohebi/zoodex-mcp` (amd64 and arm64) and `docker-compose.yml` for self-hosting the
+  HTTP server.
+- **ChatGPT**: HTTP mode (`--http`, Streamable HTTP), secret-token URLs, a separate session per user.
+- **Codex**: Codex plugin and marketplace (`codex plugin add zoodex@zoodex-mcp`).
+- **`zoodex_guide`** tool and MCP prompts, so clients without Agent Skills get the same workflows.
+- **Password login that keeps you logged in**: the password is saved in the OS keychain and used to log back in
+  automatically. Setting or resetting a password by SMS is supported.
+- **Shopping-list photo flow**: brand and size options per item, then ordering from the nearest store that has
+  everything.
+- **Supermarket ordering**: store categories, in-store search, cheapest item per kg or litre across stores.
+- **Pre-ordering**: today and tomorrow slots, scheduling by day and time, ASAP, and checks before checkout.
+- **Fair food scoring** (Bayesian rating, review-based popularity plus the best-seller tag, personal taste, value)
+  with per-account taste profiles.
+- **Skills**: what-to-eat, shopping-list-photo, grocery-shopping, food-scoring, taste-profile.
+- **Core**: search, deals (Food Party, Golden Off, …), cart, coupons, checkout, wallet top-up, orders, ratings,
+  addresses and automatic token refresh.

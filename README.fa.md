@@ -165,7 +165,21 @@ npx -y github:MrMohebi/zoodex-mcp --http      # روی 127.0.0.1:8787
 - آدرس MCP به شکل `http://localhost:8787/mcp/<token>` چاپ میشه.
 - توکن اولین بار ساخته میشه و در `~/.zoodex-mcp/http-token` ذخیره میشه. می‌تونی خودت هم با `ZOODEX_HTTP_TOKEN` تعیینش کنی.
 - **توکن، رمز ورود به حساب زودکس توئه. آدرس رو به کسی نده.**
-- با Docker هم میشه: `docker build -t zoodex-mcp https://github.com/MrMohebi/zoodex-mcp.git` و بعد `docker run -d -p 8787:8787 -v zoodex-data:/data -e ZOODEX_HTTP_TOKEN=... zoodex-mcp`.
+- با Docker (ایمیج آماده برای هر نسخه، amd64 و arm64):
+
+</div>
+
+```bash
+docker run -d --name zoodex --restart unless-stopped -p 8787:8787 -v zoodex-data:/data \
+  -e ZOODEX_HTTP_TOKEN="$(openssl rand -base64 32 | tr -d '/+=')" \
+  ghcr.io/mrmohebi/zoodex-mcp:latest
+docker logs zoodex     # آدرس MCP رو چاپ می‌کنه
+```
+
+<div dir="rtl">
+
+- یا با Docker Compose: فایل [`docker-compose.yml`](docker-compose.yml) رو بگیر و `docker compose up -d` بزن.
+- اطلاعات (نشست، سلیقه، رمز ذخیره‌شده) در volume `/data` نگه داشته میشه.
 
 ۲. **آدرس عمومی HTTPS**: روی یک سرور پشت HTTPS اجراش کن، یا از سیستم خودت تونل بزن، مثلاً `cloudflared tunnel --url http://localhost:8787` یا `ngrok http 8787`.
 

@@ -40,7 +40,35 @@ Unused sessions expire after 180 days.
 `X-Zoodex-Mobile` + `X-Zoodex-Password` (or Basic auth) with every request. The password then stays in
 your local client config. ChatGPT can't send custom headers, so use the personal URL there.
 
-### Deploy your own
+### Self-host with Docker
+
+A prebuilt image is published for every release on GitHub Container Registry, for amd64 and arm64:
+`ghcr.io/mrmohebi/zoodex-mcp` (tags `latest`, `0.7.0`, `0.7`, …).
+
+```bash
+docker run -d --name zoodex --restart unless-stopped -p 8787:8787 -v zoodex-data:/data \
+  -e ZOODEX_HTTP_TOKEN="$(openssl rand -base64 32 | tr -d '/+=')" \
+  ghcr.io/mrmohebi/zoodex-mcp:latest
+docker logs zoodex        # prints your MCP URL: http://localhost:8787/mcp/<token>
+```
+
+Or use Compose with the [`docker-compose.yml`](docker-compose.yml) in this repo:
+
+```bash
+curl -O https://raw.githubusercontent.com/MrMohebi/zoodex-mcp/main/docker-compose.yml
+ZOODEX_HTTP_TOKEN="$(openssl rand -base64 32 | tr -d '/+=')" docker compose up -d
+```
+
+- **Data:** the session, taste profile and saved login live in the `/data` volume, owned by the
+  unprivileged `node` user.
+- **Several users:** set `ZOODEX_HTTP_USERS="ali:<token1>,sara:<token2>"`. Each token gets its own
+  Zoodex login.
+- **ChatGPT:** it needs HTTPS, so put the container behind a reverse proxy (Caddy, nginx, Traefik) or a
+  tunnel (`cloudflared tunnel --url http://localhost:8787`), then add `https://<host>/mcp/<token>` as a
+  connector.
+- **Health check:** `GET /healthz`. The image also defines a Docker `HEALTHCHECK`.
+
+### Deploy your own Cloudflare Worker
 
 ```bash
 git clone https://github.com/MrMohebi/zoodex-mcp.git && cd zoodex-mcp && npm install
@@ -127,14 +155,7 @@ servers over HTTPS, so run zoodex-mcp in HTTP mode and give ChatGPT its URL.
    saved in `~/.zoodex-mcp/http-token`. You can also set your own with `ZOODEX_HTTP_TOKEN`. **The token
    is the password to your Zoodex account; keep the URL secret.**
 
-   Or with Docker:
-
-   ```bash
-   docker build -t zoodex-mcp https://github.com/MrMohebi/zoodex-mcp.git
-   docker run -d --name zoodex -p 8787:8787 -v zoodex-data:/data \
-     -e ZOODEX_HTTP_TOKEN="$(openssl rand -base64 32 | tr -d '/+=')" zoodex-mcp
-   docker logs zoodex        # shows the MCP URL
-   ```
+   Or with Docker. See [Self-host with Docker](#self-host-with-docker).
 
 2. **Give it a public HTTPS address.** Deploy it behind HTTPS on a server, or tunnel from your machine,
    for example `cloudflared tunnel --url http://localhost:8787` or `ngrok http 8787`.
@@ -443,6 +464,9 @@ The code is organised like this:
 - `.codex-plugin/` and `.agents/plugins/`: Codex plugin and marketplace manifests
 - `src/http.ts`: HTTP mode (ChatGPT / remote); `src/server.ts`: shared server setup; `Dockerfile`
 - `src/worker.ts` + `wrangler.toml`: Cloudflare Worker (zoodex.m17i.xyz); `src/vfs.ts`: file API (disk on Node, encrypted KV state on Workers)
+- `.github/workflows/`: CI (tests) and the Docker image release (on `v*` tags)
+
+Releases: push a tag `vX.Y.Z`. The Docker workflow publishes `ghcr.io/mrmohebi/zoodex-mcp:X.Y.Z` and `:latest`. See [CHANGELOG.md](CHANGELOG.md).
 - `src/tools/*`: tool definitions, grouped by feature
 
 ## License
