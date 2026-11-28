@@ -1,0 +1,49 @@
+{
+  "name": "zoodex-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for Zoodex: search food, find the best discounts, manage cart, checkout, wallet and orders from any MCP client.",
+  "type": "module",
+  "bin": {
+    "zoodex-mcp": "dist/index.js"
+  },
+  "main": "dist/index.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && chmod +x dist/index.js",
+    "dev": "tsc -p tsconfig.json --watch",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/refresh.test.mjs",
+    "prepare": "npm run build",
+    "smoke": "node test/smoke.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "zoodex",
+    "food-delivery",
+    "claude"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MrMohebi/zoodex-mcp.git"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "qs": "^6.17.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "@types/qs": "^6.15.1",
+    "typescript": "~5.9.3"
+  }
+}

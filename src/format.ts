@@ -1,0 +1,238 @@
+/**
+ * Compact views of Zoodex API objects. Raw responses are large (images, styles,
+ * colors); these keep what an assistant needs to search, compare and order.
+ *
+ * Money: the API works in RIALS. Every *_toman field here is rial / 10, the unit
+ * shown in the Zoodex app.
+ */
+
+export const toToman = (rial: unknown): number | null => {
+  const n = Number(rial);
+  return Number.isFinite(n) ? Math.round(n / 10) : null;
+};
+
+export const TOMAN_PER_RIAL_NOTE = "Prices are in toman (the API uses rials; 1 toman = 10 rials).";
+
+export interface VarietyView {
+  variety_id: number;
+  title: string;
+  price_toman: number | null;
+  final_price_toman: number | null;
+  discount_percent: number;
+  saving_toman: number;
+  can_buy: boolean;
+  in_stock?: number;
+  only_plus?: boolean;
+  additionals?: { id: number; title: string; price_toman: number | null; required?: boolean }[];
+  cash_back?: string;
+}
+
+export interface ProductView {
+  product_id: number;
+  title: string;
+  description?: string;
+  vendor?: { slug: string; title: string; status?: string };
+  rate?: number;
+  badges?: string[];
+  coupon_text?: string;
+  varieties: VarietyView[];
+  image?: string;
+}
+
+export function variety(v: any): VarietyView {
+  const base = Number(v?.base ?? 0);
+  const off = Number(v?.off ?? 0);
+  const final = off > 0 && off < base ? off : base;
+  const percent = Number(v?.percent ?? 0) || (base > 0 && final < base ? Math.round(((base - final) / base) * 100) : 0);
+  const out: VarietyView = {
+    variety_id: v?.id,
+    title: v?.title,
+    price_toman: toToman(base),
+    final_price_toman: toToman(final),
+    discount_percent: percent,
+    saving_toman: toToman(base - final) ?? 0,
+    can_buy: !!Number(v?.can_buy ?? 1),
+  };
+  if (v?.inventory?.is_check) out.in_stock = Number(v.inventory.number ?? 0);
+  if (v?.only_plus) out.only_plus = true;
+  if (Array.isArray(v?.additionals) && v.additionals.length) {
+    out.additionals = v.additionals.map((a: any) => ({
+      id: a.id,
+      title: a.title,
+      price_toman: toToman(a.price ?? a.base ?? 0),
+      ...(a.is_required || a.required ? { required: true } : {}),
+    }));
+  }
+  if (v?.cash_back?.text) out.cash_back = v.cash_back.text;
+  return out;
+}
+
+export function product(p: any): ProductView {
+  const out: ProductView = {
+    product_id: p?.id,
+    title: p?.title,
+    varieties: Array.isArray(p?.varieties) ? p.varieties.map(variety) : [],
+  };
+  if (p?.description) out.description = String(p.description).slice(0, 300);
+  if (p?.vendor?.slug) out.vendor = { slug: p.vendor.slug, title: p.vendor.title, status: p.vendor.status };
+  if (p?.rate) out.rate = p.rate;
+  if (Array.isArray(p?.badges) && p.badges.length) out.badges = p.badges.map((b: any) => b.title).filter(Boolean);
+  if (p?.coupon_text) out.coupon_text = p.coupon_text;
+  const img = Array.isArray(p?.images) ? p.images.find((i: any) => i?.path)?.path : undefined;
+  if (img) out.image = img;
+  return out;
+}
+
+export function vendor(v: any) {
+  const out: Record<string, unknown> = {
+    slug: v?.slug,
+    title: v?.title,
+    type: v?.vendor_type ?? v?.type,
+    status: v?.status,
+    rate: v?.rate,
+  };
+  if (Number(v?.offer)) out.discount_percent = Number(v.offer);
+  if (v?.golden_time_text) out.golden_off = v.golden_time_text;
+  if (v?.coupon_text) out.coupon_text = v.coupon_text;
+  if (v?.plus?.status) out.zoodex_plus = v.plus.title ?? true;
+  if (v?.avg_time) out.avg_delivery_minutes = Number(v.avg_time) || v.avg_time;
+  if (v?.mini_address) out.address = v.mini_address;
+  if (v?.point) out.reviews = v.point;
+  if (v?.is_sponsor) out.sponsored = true;
+  if (Array.isArray(v?.badges) && v.badges.length) out.badges = v.badges.map((b: any) => b.text ?? b.title).filter(Boolean);
+  if (v?.preparation_time_extended_message) out.notice = v.preparation_time_extended_message;
+  return out;
+}
+
+export function menu(categories: any[], opts: { category?: string; query?: string; onlyDiscounted?: boolean; maxItems?: number }) {
+  const q = opts.query?.trim().toLowerCase();
+  const cat = opts.category?.trim().toLowerCase();
+  let count = 0;
+  let truncated = false;
+  const out: any[] = [];
+  for (const c of categories ?? []) {
+    if (cat && !String(c.title ?? "").toLowerCase().includes(cat) && String(c.id) !== cat) continue;
+    const items: ProductView[] = [];
+    for (const p of c.products ?? []) {
+      const view = product(p);
+      if (q && !`${view.title} ${view.description ?? ""}`.toLowerCase().includes(q)) continue;
+      if (opts.onlyDiscounted && !view.varieties.some((v) => v.discount_percent > 0)) continue;
+      if (opts.maxItems && count >= opts.maxItems) {
+        truncated = true;
+        break;
+      }
+      items.push(view);
+      count++;
+    }
+    if (items.length) {
+      out.push({
+        category_id: c.id,
+        category: c.title,
+        ...(Number(c.off) ? { category_discount_percent: Number(c.off) } : {}),
+        ...(c.serve_from || c.serve_to ? { served: `${c.serve_from ?? ""}-${c.serve_to ?? ""}` } : {}),
+        items,
+      });
+    }
+    if (truncated) break;
+  }
+  return { categories: out, item_count: count, truncated };
+}
+
+export function cart(details: any) {
+  if (!details) return { empty: true };
+  const vendors = (details.cart ?? []).map((cv: any) => ({
+    cart_vendor_id: cv.id,
+    vendor: { slug: cv.vendor?.slug, title: cv.vendor?.title, status: cv.vendor?.status, can_delivery: cv.vendor?.can_delivery },
+    minimum_order_toman: toToman(cv.vendor?.minimum_price_order),
+    preorder_date: cv.specified_date || undefined,
+    note: cv.comment || undefined,
+    selected_coupon: cv.vendor?.coupon ? { id: cv.vendor.coupon.id, title: cv.vendor.coupon.title } : undefined,
+    coupon_problem: cv.vendor?.coupon_reason || undefined,
+    store_credit: cv.vendor?.store_credit ?? undefined,
+    items: (cv.products ?? []).map((p: any) => ({
+      product_cart_id: p.product_cart_id,
+      variety_id: p.id,
+      title: p.title,
+      quantity: p.quantity,
+      additionals: p.additionals?.length ? p.additionals.map((a: any) => a.title) : undefined,
+      note: p.consideration || undefined,
+      price: priceView(p.price),
+    })),
+    totals: totalsView(cv.pricing),
+  }));
+  const messages = [
+    ...(details.messages?.product ?? []),
+    ...(details.messages?.vendor ?? []),
+    ...(details.messages?.plus_message ? [details.messages.plus_message] : []),
+  ].filter(Boolean);
+  return {
+    cart_token: details.cart_token,
+    empty: vendors.length === 0,
+    vendors,
+    totals: totalsView(details.totals),
+    has_zoodex_plus: !!details.has_plus,
+    zoodex_plus_in_cart: !!details.has_plus_in_cart,
+    ...(messages.length ? { messages } : {}),
+  };
+}
+
+function priceView(p: any) {
+  if (!p || typeof p !== "object") return p;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(p)) out[`${k}_toman`] = typeof v === "number" ? toToman(v) : v;
+  return out;
+}
+
+function totalsView(t: any) {
+  if (!t) return undefined;
+  return {
+    to_pay_toman: toToman(t.total_price_pay),
+    items_price_toman: toToman(t.total_price),
+    discount_toman: toToman(t.total_off),
+    packaging_toman: toToman(t.total_package),
+    tax_toman: toToman(t.tax),
+    golden_off_toman: toToman(t.golden_time),
+    ...(t.plus ? { zoodex_plus: { discount_toman: toToman(t.plus.discount), delivery_discount_toman: toToman(t.plus.delivery), percent: t.plus.percent } } : {}),
+  };
+}
+
+export function address(a: any) {
+  return {
+    address_id: a?.id,
+    title: a?.title,
+    address: a?.address_text ?? a?.address_location_text,
+    recipient: a?.recipient_name,
+    mobile: a?.mobile,
+    city: a?.city?.slug ?? a?.city_slug,
+    latitude: a?.latitude,
+    longitude: a?.longitude,
+    ...(a?.house_plate ? { plate: a.house_plate } : {}),
+    ...(a?.house_unit ? { unit: a.house_unit } : {}),
+  };
+}
+
+/** Recursively convert known rial fields (price, amount, balance...) to toman, keeping the raw value. */
+export function annotateMoney(value: any, depth = 0): any {
+  if (depth > 6 || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((v) => annotateMoney(v, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = annotateMoney(v, depth + 1);
+    if (typeof v === "number" && /(price|amount|balance|discount|credit|total|shipping|cost|pay)/i.test(k) && !/(percent|count|_id$|^id$)/i.test(k)) {
+      out[`${k}_toman`] = toToman(v);
+    }
+  }
+  return out;
+}
+
+/** Drop styling/image noise from arbitrary API payloads. */
+export function stripNoise(value: any, depth = 0): any {
+  if (depth > 8 || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((v) => stripNoise(v, depth + 1));
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (/^(style|background|background_badges|images?|logo|marketing_logo|icon|hover|pattern|image_path|image_hover_path|animation|theme|text_color|mobile_target|link_target)$/i.test(k)) continue;
+    out[k] = stripNoise(v, depth + 1);
+  }
+  return out;
+}
