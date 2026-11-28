@@ -1,83 +1,31 @@
 #!/usr/bin/env node
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { z } from "zod";
 import { ZoodexClient } from "./client.js";
+import { startHttp } from "./http.js";
+import { buildServer, VERSION } from "./server.js";
 import { Session } from "./session.js";
-import { enableAutoRelogin, registerAuthTools } from "./tools/auth.js";
-import { registerCartTools } from "./tools/cart.js";
-import { registerCheckoutTools } from "./tools/checkout.js";
-import { registerDealTools } from "./tools/deals.js";
-import { registerDiscoveryTools } from "./tools/discovery.js";
-import type { Ctx } from "./tools/helpers.js";
-import { registerLocationTools } from "./tools/location.js";
-import { registerOrderTools } from "./tools/orders.js";
-import { registerWalletTools } from "./tools/wallet.js";
-import { registerScoringTools } from "./tools/scoring.js";
-import { registerMarketTools } from "./tools/market.js";
-import { registerGroceryTools } from "./tools/grocery.js";
 
-const VERSION = "0.5.0";
-
-const INSTRUCTIONS = `Zoodex is an Iranian food & grocery delivery app. These tools talk to the real Zoodex API on the user's behalf.
-
-Typical flow:
-1. Location: zoodex_list_cities / zoodex_set_city, then zoodex_set_location or (logged in) zoodex_select_address.
-2. Discover: zoodex_search, zoodex_list_vendors, zoodex_vendor_menu, zoodex_find_best_deals (best discounts), zoodex_deal_section.
-   Groceries: zoodex_market_list_stores, zoodex_market_categories, zoodex_market_browse, zoodex_market_compare (cheapest across supermarkets, price per kg/litre).
-   Shopping list (e.g. from a photo): zoodex_grocery_item_options per item (brands & sizes) -> user picks -> zoodex_grocery_plan (nearest store with everything; add_to_cart=true after the user agrees).
-   Pre-order: zoodex_preorder_times then zoodex_cart_set_preorder (day + time, or asap). Vendors with pre_order_required need a slot before checkout.
-3. Cart: zoodex_cart_set_item (variety_id + absolute quantity), zoodex_cart_view, zoodex_vendor_coupons / zoodex_select_coupon.
-4. Login when needed: zoodex_login_password (mobile + password; saves the password in the OS keychain and logs back in automatically, keeping the user logged in), or zoodex_login_start (SMS code) -> zoodex_login_verify. zoodex_set_password sets/resets a password via SMS code. Tokens are refreshed automatically.
-5. Checkout: zoodex_checkout_options -> zoodex_place_order confirm=false (preview) -> user confirms -> confirm=true. Give the user bank_url for online payment, then zoodex_payment_status.
-6. Fair food scoring: zoodex_taste_profile (action='rebuild' learns from order history) then zoodex_score_foods (query / vendor / deals) for a 0-100 score with a breakdown.
-7. Wallet: zoodex_wallet, zoodex_increase_credit (returns bank_url). Orders: zoodex_orders, zoodex_order_details, zoodex_reorder, zoodex_rate_order.
-
-Rules: prices shown by these tools are in toman. Never place an order or start a payment without explicit user confirmation of items, total and payment method. Search queries work best in Persian.`;
-
+/**
+ * zoodex-mcp            stdio (Claude Code, Claude Desktop, Codex, Cursor, ...)
+ * zoodex-mcp --http     Streamable HTTP on ZOODEX_HTTP_PORT (default 8787), for ChatGPT and other URL-based clients
+ */
 async function main() {
+  const args = process.argv.slice(2);
+  if (args.includes("--version")) {
+    console.log(VERSION);
+    return;
+  }
+  if (args.includes("--http") || process.env.ZOODEX_TRANSPORT === "http") {
+    const portArg = args.find((a) => a.startsWith("--port="))?.split("=")[1];
+    await startHttp({
+      port: Number(portArg ?? process.env.ZOODEX_HTTP_PORT ?? process.env.PORT ?? 8787),
+      host: process.env.ZOODEX_HTTP_HOST ?? (args.includes("--public") ? "0.0.0.0" : "127.0.0.1"),
+    });
+    return;
+  }
   const session = new Session();
   const client = new ZoodexClient(session);
-  const server = new McpServer({ name: "zoodex-mcp", version: VERSION }, { instructions: INSTRUCTIONS });
-  const ctx: Ctx = { server, client, session };
-
-  registerAuthTools(ctx);
-  enableAutoRelogin(ctx);
-  registerLocationTools(ctx);
-  registerDiscoveryTools(ctx);
-  registerDealTools(ctx);
-  registerCartTools(ctx);
-  registerCheckoutTools(ctx);
-  registerOrderTools(ctx);
-  registerWalletTools(ctx);
-  registerScoringTools(ctx);
-  registerMarketTools(ctx);
-  registerGroceryTools(ctx);
-
-  server.registerPrompt(
-    "order_food",
-    {
-      title: "Order food on Zoodex",
-      description: "Guided flow: find what you want (cheapest/best discount), build the cart and check out.",
-      argsSchema: { craving: z.string().describe("What you feel like eating, e.g. 'pizza under 300k toman'") },
-    },
-    ({ craving }) => ({
-      messages: [
-        {
-          role: "user",
-          content: {
-            type: "text",
-            text:
-              `I want to order on Zoodex: ${craving}.\n` +
-              "Check my session (zoodex_session) and location first. Then find good options with zoodex_find_best_deals and zoodex_search, " +
-              "compare price, discount, rating and delivery fee, and suggest the top 3. After I pick, add it to the cart, look for coupons " +
-              "(zoodex_vendor_coupons, zoodex_my_discount_codes), then show me a checkout preview. Don't place the order until I confirm.",
-          },
-        },
-      ],
-    }),
-  );
-
+  const server = buildServer(session, client);
   await server.connect(new StdioServerTransport());
   console.error(`zoodex-mcp ${VERSION} running on stdio (session: ${session.file})`);
 }

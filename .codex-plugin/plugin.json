@@ -1,0 +1,26 @@
+{
+  "name": "zoodex",
+  "version": "0.6.0",
+  "description": "Order food and groceries on Zoodex from Codex: search, best deals, cart, checkout, wallet top-up, orders, shopping-list photos and fair personalized food scoring.",
+  "author": { "name": "MrMohebi", "url": "https://github.com/MrMohebi" },
+  "homepage": "https://github.com/MrMohebi/zoodex-mcp",
+  "repository": "https://github.com/MrMohebi/zoodex-mcp",
+  "license": "MIT",
+  "keywords": ["zoodex", "food", "food-delivery", "groceries", "iran", "mcp"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Zoodex",
+    "shortDescription": "Food and grocery ordering on Zoodex",
+    "longDescription": "Search restaurants and supermarkets on Zoodex, find the best discounts, order from a photo of your shopping list (pick brands, nearest store), get fair personalized food scores, pre-order, check out, top up your wallet and track orders.",
+    "developerName": "MrMohebi",
+    "category": "Lifestyle",
+    "capabilities": ["Read", "Write"],
+    "websiteURL": "https://github.com/MrMohebi/zoodex-mcp",
+    "defaultPrompt": [
+      "What are the best food deals right now?",
+      "چی بخورم؟ یه پیشنهاد خوب با تخفیف بده",
+      "Here is a photo of my shopping list, order it from the nearest store"
+    ]
+  }
+}

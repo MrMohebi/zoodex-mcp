@@ -1,0 +1,12 @@
+{
+  "name": "zoodex-mcp",
+  "interface": { "displayName": "Zoodex" },
+  "plugins": [
+    {
+      "name": "zoodex",
+      "source": { "source": "url", "url": "https://github.com/MrMohebi/zoodex-mcp.git" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Lifestyle"
+    }
+  ]
+}

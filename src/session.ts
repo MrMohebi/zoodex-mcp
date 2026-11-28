@@ -43,6 +43,8 @@ export interface SessionData {
 /** Small JSON file store for everything that must survive between MCP client restarts. */
 export class Session {
   private data: SessionData;
+  /** mtime of the file when we last read or wrote it: another process (stdio + HTTP servers) may update it. */
+  private seenMtime = 0;
 
   constructor(readonly file: string = config.sessionFile) {
     this.data = this.load();
@@ -54,19 +56,31 @@ export class Session {
   }
 
   get state(): Readonly<SessionData> {
+    this.syncFromDisk();
     return this.data;
   }
 
+  /** Reload if another process wrote the session file since we last saw it (e.g. a login done in another client). */
+  private syncFromDisk(): void {
+    try {
+      const m = fs.statSync(this.file).mtimeMs;
+      if (m > this.seenMtime) this.data = this.load();
+    } catch {
+      /* no file yet */
+    }
+  }
+
   get isLoggedIn(): boolean {
-    return !!this.data.accessToken;
+    return !!this.state.accessToken;
   }
 
   get citySlug(): string {
-    return this.data.city?.slug ?? config.defaultCity;
+    return this.state.city?.slug ?? config.defaultCity;
   }
 
   /** Coordinates sent as G-Latitude / G-Longitude and used for distance-based results. */
   get coordinates(): { latitude: string; longitude: string } {
+    this.syncFromDisk();
     if (this.data.location) return this.data.location;
     if (this.data.city?.latitude && this.data.city?.longitude) {
       return { latitude: this.data.city.latitude, longitude: this.data.city.longitude };
@@ -75,16 +89,19 @@ export class Session {
   }
 
   update(patch: Partial<SessionData>): void {
+    this.syncFromDisk();
     this.data = { ...this.data, ...patch };
     this.save();
   }
 
   setTokens(accessToken: string, refreshToken?: string): void {
+    this.syncFromDisk();
     this.update({ accessToken, refreshToken: refreshToken ?? this.data.refreshToken });
   }
 
   /** Full logout (user action). Pass keepRemembered to keep the saved-password link. */
   logout(keepRemembered = false): void {
+    this.syncFromDisk();
     const { city, location, rememberedLogin } = this.data;
     this.data = { city, location, ...(keepRemembered && rememberedLogin ? { rememberedLogin } : {}) };
     this.save();
@@ -92,6 +109,7 @@ export class Session {
 
   /** Tokens are no longer valid: drop them but keep the account, address and saved login for re-login. */
   clearTokens(): void {
+    this.syncFromDisk();
     this.data = { ...this.data, accessToken: undefined, refreshToken: undefined, cartToken: undefined };
     this.save();
   }
@@ -100,6 +118,7 @@ export class Session {
     const fallback: SessionData = { city: { slug: config.defaultCity } };
     try {
       const raw = fs.readFileSync(this.file, "utf8");
+      this.seenMtime = fs.statSync(this.file).mtimeMs;
       const parsed = JSON.parse(raw) as SessionData;
       return { ...fallback, ...parsed, city: parsed.city ?? fallback.city };
     } catch {
@@ -113,5 +132,6 @@ export class Session {
     const tmp = `${this.file}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { mode: 0o600 });
     fs.renameSync(tmp, this.file);
+    this.seenMtime = fs.statSync(this.file).mtimeMs;
   }
 }
