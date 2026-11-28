@@ -15,6 +15,7 @@ It calls the Zoodex REST API (`https://api.zoodex.ir/api/`), with the same heade
 - **Login**: SMS one-time code or password, with captcha support. You can also import an existing browser session. Items added to the cart while logged out are merged into your account when you log in.
 - **Refresh tokens**: the access token is refreshed automatically shortly before it expires and whenever the API returns 401. Concurrent requests share one refresh, and the original request is replayed with its real method and body. If the refresh token is revoked, you get a clear "log in again" message.
 - **Supermarket ordering**: list nearby supermarkets, browse city-wide or per-store categories, search inside a store, and compare one item across all supermarkets by **price per kg or litre**. Results skip closed stores and show stock, units and minimum orders. Groceries go into the same cart as food.
+- **Shopping list → nearest store**: send a photo (or text) of your grocery list. Claude reads it, shows the different **brands and sizes** for each item with prices and the nearest store that has each one, then orders your choices from the **nearest supermarket that has everything in stock**. It splits across the fewest nearby stores only if it must, and checks stock and minimum orders.
 - **Pre-ordering (scheduled delivery)**: see today's and tomorrow's 30-minute slots, schedule by day + time (`tomorrow 13:00`) or go back to ASAP. Vendors that only take pre-orders are flagged when you add an item, and checkout won't proceed until a slot is set.
 - **Cart**: add, update or remove items (varieties, additionals, notes), remove a vendor, empty the cart, pre-order, vendor notes, delivery fee, order again, and Zoodex Plus.
 - **Checkout**: lists payment options (online, cash, wallet keys), courier or pickup, discount codes, wallet use and store credit. `zoodex_place_order` shows a preview first and only places the order when called with `confirm=true`. Online payments return a `bank_url` that you open to pay; you can then check the payment status.
@@ -42,7 +43,7 @@ On older Claude Code versions, add the marketplace first:
 /plugin install zoodex@zoodex-mcp
 ```
 
-This installs the MCP server and the four skills.
+This installs the MCP server and the five skills.
 
 ### Claude Code (MCP server only)
 
@@ -148,6 +149,9 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | `zoodex_market_categories` | City-wide or per-store grocery categories |
 | `zoodex_market_browse` | Products by store category, city category or in-store search |
 | `zoodex_market_compare` | Cheapest item across all supermarkets (price per kg/litre) |
+| `zoodex_grocery_nearest_stores` | Supermarkets by real distance from you (km) |
+| `zoodex_grocery_item_options` | Brands and sizes for one shopping-list item, with price range and nearest store |
+| `zoodex_grocery_plan` | Put the chosen products in the nearest store that has them all (or the fewest stores), then add them to the cart |
 | `zoodex_product_details` | Varieties and additionals |
 | `zoodex_vendor_reviews` | Reviews |
 | `zoodex_preorder_times` | Pre-order slots (today / tomorrow) and whether pre-order is required |
@@ -193,6 +197,7 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | `zoodex-taste-profile` | First-use taste learning, likes and dislikes, allergies, budget, custom weights |
 | `zoodex-what-to-eat` | "What should I eat?": top 3 personal picks, then cart, pre-order time and checkout preview |
 | `zoodex-grocery-shopping` | Shopping lists: cheapest store per item, minimum orders, stock, scheduled delivery |
+| `zoodex-shopping-list-photo` | Photo of a shopping list → pick brands per item → order from the nearest store |
 
 The skills are generic. Each user gets their own taste, learned from their own account.
 

@@ -11,6 +11,10 @@ description: >
 
 # Grocery shopping on Zoodex
 
+> If the user sends a **photo of a shopping list**, or wants to **pick brands and order from the
+> nearest store**, use the `zoodex-shopping-list-photo` skill (tools `zoodex_grocery_item_options` and
+> `zoodex_grocery_plan`). This skill is for price-driven shopping ("cheapest per litre").
+
 ## 1. Location and stores
 
 - Call `zoodex_session`. Groceries are delivered to an address, so make sure one is selected

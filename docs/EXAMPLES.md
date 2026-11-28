@@ -71,6 +71,13 @@ Prices are always in **toman**.
 - "Show discounted dairy across the city, cheapest first."
 - "What categories does هایپر مارکت دومیس have? Show me its cleaning products."
 
+### Shopping list photo
+
+- *(attach a photo of your list)* "Buy this list."
+- *(attach a photo)* "Show me the brands for each item, then order from the nearest store."
+- "My list: 2 low-fat milk, yogurt, Lighvan cheese, a tray of eggs, toast bread. Let me pick brands."
+- "Pick any brand that's in stock at the nearest store, except Kaleh for milk."
+
 ### Pre-order (scheduled delivery)
 
 - "Order this for tomorrow at 13:00."
@@ -382,7 +389,46 @@ Adding an item from a vendor that only takes pre-orders returns a hint:
 { "vendor_slug": "karizmarket", "asap": true }
 ```
 
-### 11. Search filters
+### 11. Shopping list photo → brands → nearest store
+
+Claude reads the photo itself and builds the list, e.g. `شیر کم چرب ×2، ماست، تخم مرغ، نان تست`. Then:
+
+```jsonc
+// tool: zoodex_grocery_item_options (one call per item)
+{ "item": "ماست", "exclude": ["چیپس", "پفک", "موسیر", "چاشنی"], "max_options": 6 }
+```
+
+Response (trimmed):
+
+```json
+{
+  "brands": ["کاله", "هامون", "هراز", "دامداران"],
+  "options": [
+    { "option_id": "m:768707", "title": "ماست 900 پرچرب هامون", "brand": "هامون", "size": "900 گرم", "price_toman": { "min": 170000, "max": 177000 }, "stores_in_stock": 3, "nearest_store": { "title": "هایپر مارکت دومیس", "distance_km": 0.73, "price_toman": 170000 } }
+  ]
+}
+```
+
+After the user picks (e.g. "1a 2c 3b 4a"):
+
+```jsonc
+// tool: zoodex_grocery_plan: nearest store that has everything
+{ "items": [{ "option_id": "m:768707", "quantity": 1 }, { "option_id": "m:147040", "quantity": 2 }], "max_stores": 1 }
+```
+
+```json
+{ "summary": "Everything is available at هایپر مارکت دومیس (0.73 km), the nearest store that has all 2 items.", "total_toman": 410000, "plan": [{ "store": { "title": "هایپر مارکت دومیس", "distance_km": 0.73, "min_order_toman": 150000 }, "meets_minimum_order": true, "items": ["…"] }] }
+```
+
+```jsonc
+// tool: zoodex_grocery_plan: same items, after the user approves the plan
+{ "items": [{ "option_id": "m:768707", "quantity": 1 }, { "option_id": "m:147040", "quantity": 2 }], "add_to_cart": true }
+```
+
+If no single store has everything, `not_found` says where each missing item is available. You can then
+choose another brand, allow `max_stores: 2`, or skip the item.
+
+### 12. Search filters
 
 Get the filters and sorts the API accepts:
 
@@ -458,6 +504,13 @@ Then pass them through:
 - «شیر کم چرب لیتری کجا ارزون‌تره؟»
 - «دو لیتر شیر، یه شونه تخم مرغ و نون تست از ارزون‌ترین فروشگاهی که همه رو داره بخر.»
 - «لبنیات تخفیف‌دار کل شهر رو از ارزون به گرون نشون بده.»
+
+### عکس لیست خرید
+
+- *(عکس لیستت رو بفرست)* «این لیست رو بخر.»
+- *(عکس)* «برای هر قلم برندها رو نشونم بده، بعد از نزدیک‌ترین فروشگاه سفارش بده.»
+- «لیستم: دو تا شیر کم چرب، ماست، پنیر لیقوان، یه شونه تخم مرغ، نون تست. بذار برند رو خودم انتخاب کنم.»
+- «هر برندی که نزدیک‌ترین فروشگاه موجود داره بردار، فقط شیر کاله نباشه.»
 
 ### پیش‌سفارش
 
