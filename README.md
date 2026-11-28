@@ -1,6 +1,6 @@
 # zoodex-mcp
 
-**English** · [فارسی](README.fa.md) · [Examples](docs/EXAMPLES.md) · [Scoring](docs/SCORING.md)
+**English** · [فارسی](README.fa.md) · [Skills](#skills) · [Examples](docs/EXAMPLES.md) · [Scoring](docs/SCORING.md)
 
 An [MCP](https://modelcontextprotocol.io) server for **[Zoodex](https://zoodex.ir)**, the food and grocery delivery app. It lets Claude (or any MCP client) search restaurants and food, find the best discounts, build a cart, log in, check out, top up the wallet, and track or rate orders. It covers the ordering features of the Zoodex web app.
 
@@ -43,7 +43,7 @@ On older Claude Code versions, add the marketplace first:
 /plugin install zoodex@zoodex-mcp
 ```
 
-This installs the MCP server and the five skills.
+This installs the MCP server and the five skills (see [Skills](#skills)).
 
 ### Claude Code (MCP server only)
 
@@ -191,15 +191,109 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 
 ## Skills
 
-| Skill | Use it for |
-| --- | --- |
-| `zoodex-food-scoring` | "Which pizza is best?", "rank these burgers", "score this menu". Explains the formula |
-| `zoodex-taste-profile` | First-use taste learning, likes and dislikes, allergies, budget, custom weights |
-| `zoodex-what-to-eat` | "What should I eat?": top 3 personal picks, then cart, pre-order time and checkout preview |
-| `zoodex-grocery-shopping` | Shopping lists: cheapest store per item, minimum orders, stock, scheduled delivery |
-| `zoodex-shopping-list-photo` | Photo of a shopping list → pick brands per item → order from the nearest store |
+The MCP tools give Claude access to Zoodex. The **skills** in [`skills/`](skills/) tell Claude how to use those
+tools well for common tasks: which tools to call in which order, what to ask you, how to present the
+results, and where to stop for your confirmation. Claude loads a skill automatically when your request
+matches it, in Persian or English.
 
-The skills are generic. Each user gets their own taste, learned from their own account.
+All skills are **generic**:
+- Nothing personal is written into them.
+- Each user's taste is learned from their own Zoodex account and saved next to their own session
+  (`~/.zoodex-mcp/taste/`).
+- No skill ever places an order or starts a payment without your explicit confirmation.
+
+| Skill | Use it for | Example |
+| --- | --- | --- |
+| [`zoodex-shopping-list-photo`](skills/zoodex-shopping-list-photo/SKILL.md) | Photo of a shopping list → choose brands → order from the nearest store | *(photo)* «این لیست رو بخر» |
+| [`zoodex-grocery-shopping`](skills/zoodex-grocery-shopping/SKILL.md) | Price-first grocery shopping: cheapest per kg/litre, store categories | "Where is milk cheapest per litre?" |
+| [`zoodex-what-to-eat`](skills/zoodex-what-to-eat/SKILL.md) | Personal meal recommendations, then cart and checkout | «چی بخورم؟», "something cheap for lunch" |
+| [`zoodex-food-scoring`](skills/zoodex-food-scoring/SKILL.md) | Fair 0–100 ranking of dishes, with the reasons behind each score | "Which pizza is best for me?" |
+| [`zoodex-taste-profile`](skills/zoodex-taste-profile/SKILL.md) | Learn and edit your taste: likes, dislikes, allergies, budget | "I don't eat eggplant", "what do you know about my taste?" |
+
+### `zoodex-shopping-list-photo`: shopping list photo → nearest store
+
+Send a photo or screenshot of your list, handwritten or typed, in Persian or English.
+
+1. **Reads the list.** Claude reads the items, quantities ("۲ تا", "نیم کیلو", "یه شونه") and any brand
+   or size you wrote. It shows the list back so you can fix misreads. Unreadable words are marked "?"
+   instead of guessed.
+2. **Shows the brands for each item.** `zoodex_grocery_item_options` finds the products that match each
+   item across nearby supermarkets. It groups the same product across stores (using Zoodex's MasterItem
+   id), ranks real matches first (yogurt before yogurt-flavoured chips), and gives each option its brand,
+   size, price range and nearest store with stock. Options are lettered, so you can answer "1a 2c 3b",
+   or say "any".
+3. **Orders from the nearest store.** `zoodex_grocery_plan` finds the **closest supermarket that has
+   every chosen product in stock**. Distance is measured from your address, because Zoodex's store list
+   isn't sorted by distance. If no store has everything, it tells you where the missing item is and lets
+   you switch brand, split across 2 stores, or skip it. It also checks each store's minimum order.
+4. **Cart and checkout.** After you approve the plan: optional scheduled delivery, a checkout preview,
+   and your confirmation.
+
+### `zoodex-grocery-shopping`: price-first groceries
+
+Use this one when price matters more than distance.
+- **Compare prices.** `zoodex_market_compare` compares one item across all supermarkets **per kg or
+  litre**, so a 200 ml carton isn't mistaken for the cheapest milk. It skips temporarily closed stores
+  and shows minimum orders.
+- **Browse.** You can browse city-wide or per-store categories, or search inside one store.
+- **Build the cart.** The cart respects stock, units and purchase rules (for example 250 g steps), and
+  the skill explains trade-offs like "cheaper milk at A, but one delivery from B".
+
+### `zoodex-what-to-eat`: what should I eat?
+
+- **Understands the request.** It works out your craving, budget, timing (now or later) and delivery or
+  pickup, asking at most one question.
+- **Finds candidates.** These come from search, the current deals and Food Party.
+- **Ranks and suggests.** It ranks them with the fair food score and suggests **3 options with one
+  personal reason each**, e.g. "similar to the shawarma you often order, 4.6★ from 120 ratings, 20% below
+  the usual price".
+- **Orders your pick.** It adds your choice to the cart, sets a pre-order time if needed, finds coupons,
+  and shows a checkout preview.
+
+### `zoodex-food-scoring`: fair food scores
+
+Ranks dishes 0–100 with a breakdown, using `zoodex_score_foods`:
+
+```
+score = 100 × (0.35·Quality + 0.20·Popularity + 0.30·Taste + 0.15·Value) − penalties
+```
+
+- **Quality:** a Bayesian rating, so 5★ from 3 votes doesn't beat 4.8★ from 92 votes.
+- **Popularity:** the vendor's review count (log-scaled) plus the dish's own best-seller tag (پرفروش).
+- **Taste:** how close the dish is to what *you* order, how recent those orders are, and your likes.
+  It's neutral for new users.
+- **Value:** the real price against similar dishes counts more than the discount, which is capped at 60%.
+- **Penalties:** for dislikes, over budget, pre-order only, and no delivery when you need it. Closed
+  vendors and grocery stores are left out, and at most 2 results come from one vendor.
+
+The full formula and the reasoning behind it are in [docs/SCORING.md](docs/SCORING.md).
+
+### `zoodex-taste-profile`: your taste
+
+- **New users:** on first use it learns your taste from your order history. That covers dishes, favourite
+  vendors, vendor types and typical spend. Cancelled orders and grocery shopping are skipped, and recent
+  orders count more. It then asks once for likes, dislikes, allergies and budget.
+- **Changes later:** you can update it any time ("I don't eat eggplant", "price matters more to me"),
+  look at what it knows, or reset it.
+- **Storage:** each account has its own file. It refreshes every 14 days and survives logout.
+
+### Installing the skills
+
+- **Claude Code plugin (recommended):** `/plugin install zoodex --marketplace MrMohebi/zoodex-mcp`
+  installs the MCP server and all skills.
+- **Manually, if you added the MCP server yourself:** link or copy the skill folders into your
+  personal skills directory.
+
+  ```bash
+  git clone https://github.com/MrMohebi/zoodex-mcp.git
+  mkdir -p ~/.claude/skills
+  for d in zoodex-mcp/skills/*/; do ln -sfn "$PWD/$d" ~/.claude/skills/"$(basename "$d")"; done
+  ```
+
+  Symlinks keep the skills up to date with `git pull`. Use `cp -R` instead if you prefer a copy. Put
+  them in a project's `.claude/skills/` to enable them for that project only.
+- **Other clients:** each skill is a plain folder with a `SKILL.md`, so any client that supports Agent
+  Skills can load them. The skills need the zoodex MCP server to be connected.
 
 ## Safety
 
