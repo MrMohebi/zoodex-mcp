@@ -14,6 +14,16 @@ export const DEAL_SECTIONS = {
   discounts: "Public discount codes",
 } as const;
 type DealSection = keyof typeof DEAL_SECTIONS;
+
+/**
+ * Food Party (food_parties, pickup_parties) and Line Party (home-page campaign product lines,
+ * campaign_group_* such as سینگل پارتی / فروت پارتی) are for ordering now only: they can't be pre-ordered.
+ */
+export function isPartySection(source: string | undefined): boolean {
+  return !!source && /^(food_parties|pickup_parties|campaign_group_\d+)$/.test(source);
+}
+export const PARTY_PREORDER_NOTE =
+  "Food Party / Line Party items can't be pre-ordered: order them for now (ASAP) only, never with zoodex_cart_set_preorder.";
 const sectionKeys = Object.keys(DEAL_SECTIONS) as [DealSection, ...DealSection[]];
 
 interface ProductDeal {
@@ -30,6 +40,7 @@ interface ProductDeal {
   in_stock?: number;
   only_plus?: boolean;
   cash_back?: string;
+  preorder_allowed?: false;
 }
 
 function productDeals(p: ProductView, source: string): ProductDeal[] {
@@ -46,6 +57,7 @@ function productDeals(p: ProductView, source: string): ProductDeal[] {
       saving_toman: v.saving_toman,
       can_buy: v.can_buy,
       source,
+      ...(isPartySection(source) ? { preorder_allowed: false } : {}),
       ...(v.in_stock !== undefined ? { in_stock: v.in_stock } : {}),
       ...(v.only_plus ? { only_plus: true } : {}),
       ...(v.cash_back ? { cash_back: v.cash_back } : {}),
@@ -157,6 +169,7 @@ export function registerDealTools(ctx: Ctx) {
         tips: [
           "Also check zoodex_my_discount_codes for personal codes, and zoodex_vendor_coupons once items are in the cart.",
           "Food Party items are time-limited and stock-limited (see sections.food_parties.active).",
+          PARTY_PREORDER_NOTE,
         ],
         ...(errors.length ? { errors } : {}),
       };
@@ -185,6 +198,7 @@ export function registerDealTools(ctx: Ctx) {
         subtitle: res?.style?.sub_title,
         active: res?.timing,
         total: res?.total_count ?? res?.meta?.total_count,
+        ...(isPartySection(section) ? { preorder_allowed: false, note: PARTY_PREORDER_NOTE } : {}),
         items: items.map((it) => (it?.varieties ? product(it) : it?.slug ? vendor(it) : annotateMoney(stripNoise(it)))),
       };
     },

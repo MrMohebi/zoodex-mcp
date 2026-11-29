@@ -84,7 +84,9 @@ After the user approves the plan:
 1. Call `zoodex_grocery_plan` again with the same items and `add_to_cart: true`. Report anything that
    failed: stock can change, so offer the next option for those items.
 2. **Delivery time:** ask only if the user mentioned it. Use `zoodex_preorder_times` and then
-   `zoodex_cart_set_preorder` with `day` + `time` for later delivery.
+   `zoodex_cart_set_preorder` with `day` + `time` for later delivery. Food Party and Line Party
+   items (`preorder_allowed: false`) can't be pre-ordered: if one is in a store's cart, deliver that
+   store now or swap the item for a regular one.
 3. Call `zoodex_checkout_options`, then `zoodex_place_order` with `confirm: false` for a **preview**,
    and show it. Resolve any `blocking_issues`.
 4. Only after an explicit yes, call `zoodex_place_order` with `confirm: true`. For online payment, give

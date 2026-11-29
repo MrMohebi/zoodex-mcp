@@ -53,7 +53,9 @@ Sponsored placement and ad position are **ignored**.
 3. **Score.** Call `zoodex_score_foods` with exactly one of:
    - `query`: a dish ("پیتزا", "برگر", "کباب"). Persian queries work best, so translate English food words.
    - `vendor_slug`: rank one restaurant's menu.
-   - `use_deals: true`: rank what is on discount right now.
+   - `use_deals: true`: rank what is on discount right now. Food Party and Line Party
+     (`campaign_group_*`) items come back with `preorder_allowed: false`: they can only be ordered
+     now, never pre-ordered, so leave them out when the user wants food for later.
 
    Pass `budget_toman` if the user mentioned a budget, `only_open: true` if they want food now,
    `need_delivery: true` if they want it delivered (not pickup), and

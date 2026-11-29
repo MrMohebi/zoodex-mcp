@@ -64,6 +64,10 @@ For a list of items, the cheapest store per item is often not the best overall:
   the store, then `zoodex_cart_set_preorder` with `day` + `time`. Use `asap: true` to undo it.
 - **Pre-order only:** if a store returns `pre_order_required: true`, it can only take scheduled orders
   right now. A slot must be set before checkout.
+- **No pre-order for party items:** Food Party and Line Party items (campaign lines such as
+  فروت پارتی, marked `preorder_allowed: false`) can only be ordered now. Don't schedule a
+  store whose cart has one (a store's whole cart shares one delivery time). For later delivery, swap
+  them for the store's regular items, or have that store deliver now.
 
 ## 6. Checkout
 

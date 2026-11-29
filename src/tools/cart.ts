@@ -170,6 +170,7 @@ export function registerCartTools(ctx: Ctx) {
       title: "Schedule (pre-order)",
       description:
         "Schedule a vendor's part of the cart for a later time slot, or set it back to as-soon-as-possible (asap=true). " +
+        "Food Party and Line Party (campaign) items can't be pre-ordered: never schedule a vendor whose cart has one. " +
         "Give day + time (e.g. day='tomorrow', time='13:00') or an exact specified_date from zoodex_preorder_times. " +
         "The slot is checked against the vendor's available slots; vendors with pre_order_required need one before checkout.",
       input: {

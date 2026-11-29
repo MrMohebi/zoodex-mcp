@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { courierOf, vendorCourierQuote } from "../delivery.js";
+import { isPartySection } from "./deals.js";
 import { product as productView, toToman } from "../format.js";
 import {
   ageInDays,
@@ -373,7 +374,8 @@ export function registerScoringTools(ctx: Ctx) {
         if (r.variety.discount_percent) reasons.push(`${r.variety.discount_percent}% off`);
         if (med) reasons.push(`price ${r.variety.final_price_toman} vs. median ${Math.round(med)} toman`);
         if (outOfRange) reasons.push("outside this restaurant courier's range for your address (pickup may still work)");
-        if (r.vendorStatus && r.vendorStatus !== "OPEN") reasons.push("pre-order only right now: choose a time with zoodex_cart_set_preorder");
+        if (isPartySection(r.source)) reasons.push("Food/Line Party item: order now only, it can't be pre-ordered");
+        else if (r.vendorStatus && r.vendorStatus !== "OPEN") reasons.push("pre-order only right now: choose a time with zoodex_cart_set_preorder");
 
         scored.push({
           score: s.score,
@@ -386,6 +388,7 @@ export function registerScoringTools(ctx: Ctx) {
           final_price_toman: r.variety.final_price_toman,
           discount_percent: r.variety.discount_percent,
           source: r.source,
+          ...(isPartySection(r.source) ? { preorder_allowed: false } : {}),
           components: s.components,
           penalties: s.penalties.length ? s.penalties : undefined,
           reasons,

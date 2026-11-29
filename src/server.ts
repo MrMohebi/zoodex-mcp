@@ -16,7 +16,7 @@ import { registerOrderTools } from "./tools/orders.js";
 import { registerScoringTools } from "./tools/scoring.js";
 import { registerWalletTools } from "./tools/wallet.js";
 
-export const VERSION = "0.8.1";
+export const VERSION = "0.8.2";
 
 export const INSTRUCTIONS = `Zoodex is an Iranian food & grocery delivery app. These tools talk to the real Zoodex API on the user's behalf.
 
@@ -28,6 +28,7 @@ Typical flow:
    Groceries: zoodex_market_list_stores, zoodex_market_categories, zoodex_market_browse, zoodex_market_compare (cheapest across supermarkets, price per kg/litre).
    Shopping list (e.g. from a photo): zoodex_grocery_item_options per item (brands & sizes) -> user picks -> zoodex_grocery_plan (nearest store with everything; add_to_cart=true after the user agrees).
    Pre-order: zoodex_preorder_times then zoodex_cart_set_preorder (day + time, or asap). Vendors with pre_order_required need a slot before checkout.
+   Food Party and Line Party (campaign_group_* product lines) items can't be pre-ordered (preorder_allowed: false): order them now only.
 3. Cart: zoodex_cart_set_item (variety_id + absolute quantity), zoodex_cart_view, zoodex_vendor_coupons / zoodex_select_coupon.
 4. Login when needed: zoodex_login_password (mobile + password; saves the password in the OS keychain and logs back in automatically, keeping the user logged in), or zoodex_login_start (SMS code) -> zoodex_login_verify. zoodex_set_password sets/resets a password via SMS code. Tokens are refreshed automatically.
 5. Checkout: zoodex_checkout_options -> zoodex_place_order confirm=false (preview) -> user confirms -> confirm=true. Give the user bank_url for online payment, then zoodex_payment_status.

@@ -44,6 +44,16 @@ defaults: now, delivery, 1 person, no budget limit. Reply in the user's language
 - **"Cheapest" or "best deal":** raise the `value` weight, and cross-check with `zoodex_find_best_deals`.
   Food Party items are time-limited; check `sections.food_parties.active`.
 
+**Food Party and Line Party can't be pre-ordered.** Food Party items (`food_parties`,
+`pickup_parties`, فود پارتی) and Line Party items (the home-page campaign product lines,
+`campaign_group_*`, e.g. سینگل پارتی, فروت پارتی) are for ordering **now** only. Results mark them
+`preorder_allowed: false`.
+- For a later meal ("tomorrow lunch", "tonight at 9"), leave these items out of the recommendations,
+  or say plainly that the party price only works for an order placed now.
+- Never call `zoodex_cart_set_preorder` for a vendor whose cart has one of these items. If the user
+  wants that vendor later, offer a regular (non-party) item from its menu instead.
+- Skip party items from vendors that are not open right now: they would need a pre-order.
+
 ## 4. Recommend the top 3
 
 For each recommendation give:
@@ -64,6 +74,8 @@ Flag weak spots honestly: low-confidence ratings, pre-order only, a minimum orde
 2. **Timing.** For later ("tomorrow 13:00", "tonight"), or if the add result has `action_needed`
    (the vendor only takes pre-orders right now):
    - Call `zoodex_preorder_times`, then `zoodex_cart_set_preorder` with `day` + `time`.
+   - Not for Food Party or Line Party items (`preorder_allowed: false`): those are order-now only.
+     If such an item needs a slot, replace it with a regular menu item or order now.
    - Use `asap: true` to go back to as soon as possible.
 3. Look for savings: `zoodex_vendor_coupons` (then `zoodex_select_coupon`) and `zoodex_my_discount_codes`.
 4. Call `zoodex_checkout_options`, then `zoodex_place_order` with `confirm: false` to get a **preview**.

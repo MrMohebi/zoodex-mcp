@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.2 (2026-11-29)
+
+- **Food Party and Line Party items can't be pre-ordered.** This covers Food Party (`food_parties`,
+  `pickup_parties`) and Line Party, the home-page campaign product lines (`campaign_group_*`, e.g. سینگل پارتی,
+  فروت پارتی). These items are now marked `preorder_allowed: false` in `zoodex_find_best_deals`,
+  `zoodex_deal_section` and `zoodex_score_foods`.
+- The skills (what-to-eat, food-scoring, grocery-shopping, shopping-list-photo), the server instructions and
+  `zoodex_cart_set_preorder` now say: order these items now only, and never schedule a vendor whose cart has one.
+  For a later meal, the model leaves them out or offers a regular menu item instead.
+
 ## 0.8.1 (2026-11-29)
 
 - **Fix: vendors were reported as "can't deliver" when the app delivers fine.** `can_delivery` only says whether a

@@ -1,6 +1,6 @@
 {
   "name": "zoodex-mcp",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "MCP server for Zoodex: search food, find the best discounts, manage cart, checkout, wallet and orders from any MCP client.",
   "type": "module",
   "bin": {
