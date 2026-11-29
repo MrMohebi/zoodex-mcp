@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { isNetworkError } from "../client.js";
+import { shippingView } from "../delivery.js";
 import { annotateMoney, cart as cartView, stripNoise, TOMAN_PER_RIAL_NOTE } from "../format.js";
 import { getPreorderInfo, resolveSlot } from "../preorder.js";
 import { type Ctx, defineTool, DESTRUCTIVE, ensureCartToken, path, READ_ONLY, WRITE } from "./helpers.js";
@@ -76,7 +78,16 @@ export function registerCartTools(ctx: Ctx) {
         },
         { auth: "optional" },
       )
-        .catch((e: any) => {
+        .catch(async (e: any) => {
+          // Timeout / network error: the write may still have landed. Re-read the cart before reporting a failure.
+          if (isNetworkError(e)) {
+            const after: any = await fetchCart().catch(() => null);
+            const lines = (after?.cart ?? []).flatMap((cv: any) => cv.products ?? []).filter((p: any) => p.id === variety_id);
+            const have = lines.reduce((n: number, p: any) => n + Number(p.quantity ?? 0), 0);
+            if (after && have === quantity) return { message: "Saved (the request timed out but the cart shows the change).", recovered: true };
+            e.message = `${e.message} (The cart doesn't show this change yet. Check zoodex_cart_view before retrying, so the item isn't added twice.)`;
+            throw e;
+          }
           // "... تمام شده است" = not enough stock for this quantity (the vendor may have fewer left than asked).
           if (e?.status === 422 && /تمام شده|موجود/.test(e.message ?? "")) {
             e.message = `${e.message} (Not enough stock for quantity ${quantity}. Check in_stock in the search/menu result and use a smaller quantity, or pick another vendor.)`;
@@ -213,7 +224,9 @@ export function registerCartTools(ctx: Ctx) {
     "zoodex_cart_shipping",
     {
       title: "Delivery fee for cart",
-      description: "Calculate delivery fees for the cart to a saved address (defaults to the selected address). " + TOMAN_PER_RIAL_NOTE,
+      description:
+        "Courier delivery fee for the whole cart to a saved address (defaults to the selected address): deliverable, delivery_fee_toman " +
+        "(the total the app charges) and per-vendor ETA. " + TOMAN_PER_RIAL_NOTE,
       input: { address_id: z.number().int().optional() },
       annotations: READ_ONLY,
     },
@@ -222,7 +235,7 @@ export function registerCartTools(ctx: Ctx) {
       const id = address_id ?? session.state.addressId;
       if (!id) throw new Error("No delivery address selected. Use zoodex_list_addresses + zoodex_select_address (or zoodex_add_address).");
       const res: any = await client.get("v3/order-cart/shipping/calculate", { auth: "required", query: { cart_token: cartToken, address_id: id } });
-      return annotateMoney(stripNoise(res));
+      return { address_id: id, ...shippingView(res) };
     },
   );
 

@@ -1,3 +1,4 @@
+import { courierOf } from "./delivery.js";
 /**
  * Compact views of Zoodex API objects. Raw responses are large (images, styles,
  * colors); these keep what an assistant needs to search, compare and order.
@@ -166,7 +167,7 @@ export function cart(details: any) {
   if (!details) return { empty: true };
   const vendors = (details.cart ?? []).map((cv: any) => ({
     cart_vendor_id: cv.id,
-    vendor: { slug: cv.vendor?.slug, title: cv.vendor?.title, status: cv.vendor?.status, can_delivery: cv.vendor?.can_delivery },
+    vendor: { slug: cv.vendor?.slug, title: cv.vendor?.title, status: cv.vendor?.status, courier: courierOf(cv.vendor?.can_delivery) },
     minimum_order_toman: toToman(cv.vendor?.minimum_price_order),
     preorder_date: cv.specified_date || undefined,
     note: cv.comment || undefined,

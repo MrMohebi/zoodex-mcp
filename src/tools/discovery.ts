@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { courierOf, vendorCourierQuote } from "../delivery.js";
 import { menu, product, stripNoise, TOMAN_PER_RIAL_NOTE, toToman, vendor } from "../format.js";
 import { getPreorderInfo, slotSummary } from "../preorder.js";
 import { type Ctx, defineTool, pagination, path, READ_ONLY, WRITE } from "./helpers.js";
@@ -164,19 +165,27 @@ export function registerDiscoveryTools(ctx: Ctx) {
     },
     async ({ vendor_slug, level }) => {
       const { latitude, longitude } = session.coordinates;
-      const [info, delivery]: any[] = await Promise.all([
+      const info: any =
         level === "full"
-          ? client.get(path("v3/vendors/details/full/{slug}", { slug: vendor_slug }))
-          : client.get(path("v3/vendors/details/brief/{slug}", { slug: vendor_slug }), { query: { latitude, longitude } }),
-        client.get(path("v3/vendors/shipping/{slug}", { slug: vendor_slug }), { query: { latitude, longitude } }).catch(() => null),
-      ]);
+          ? await client.get(path("v3/vendors/details/full/{slug}", { slug: vendor_slug }))
+          : await client.get(path("v3/vendors/details/brief/{slug}", { slug: vendor_slug }), { query: { latitude, longitude } });
+      const courier = courierOf(info?.can_delivery);
+      // Like the web vendor page: only a vendor with its own courier has a per-vendor quote (and a range).
+      const own = courier === "vendor" ? await vendorCourierQuote(client, vendor_slug, { latitude, longitude }) : undefined;
+      const { can_delivery: _cd, ...vendorInfo } = stripNoise(info) ?? {};
       return {
         ...(info?.close_store_reason ? { temporarily_closed: `${info.close_store_reason}: this vendor can't take orders right now.` } : {}),
-        vendor: stripNoise(info),
-        // The API answers price -1 when it can't quote delivery to this location right now.
-        delivery_fee_toman: delivery && typeof delivery.price === "number" && delivery.price >= 0 ? toToman(delivery.price) : null,
-        delivery_quote_available: !!delivery && typeof delivery.price === "number" && delivery.price >= 0,
-        delivery_raw: delivery ?? undefined,
+        vendor: vendorInfo,
+        delivery: {
+          courier,
+          ...(courier === "vendor"
+            ? own?.in_range === false
+              ? { in_range: false, note: "Your location is outside this restaurant courier's range (web: خارج از محدوده). Try another address or pickup." }
+              : { in_range: own?.in_range, fee_toman: own?.fee_toman ?? null }
+            : { note: "Delivered by Zoodex's courier; the fee depends on the cart and address: see zoodex_cart_shipping." }),
+          pickup: !!info?.is_in_person,
+          prep_minutes: Number(info?.shipping_time) || undefined,
+        },
       };
     },
   );

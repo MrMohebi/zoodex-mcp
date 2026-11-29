@@ -301,7 +301,7 @@ export interface ScoreInput {
   value: number;
   isOpen: boolean;
   overBudget: boolean;
-  /** Set when the user needs delivery and the vendor reports it can't deliver right now. */
+  /** Set when the user needs delivery and the restaurant's own courier doesn't reach them. */
   noDelivery?: boolean;
 }
 
@@ -328,7 +328,7 @@ export function finalScore(input: ScoreInput, weights: Weights): ScoreResult {
   if (input.taste.avoidedVendor) penalties.push({ reason: "vendor is on your avoid list", points: 40 });
   if (!input.isOpen) penalties.push({ reason: "vendor is not open now (pre-order only)", points: 5 });
   if (input.overBudget) penalties.push({ reason: "over your budget", points: 15 });
-  if (input.noDelivery) penalties.push({ reason: "vendor can't deliver to you right now (pickup only)", points: 15 });
+  if (input.noDelivery) penalties.push({ reason: "outside the restaurant courier's range (pickup only)", points: 15 });
   const score = Math.max(0, Math.min(100, 100 * raw - penalties.reduce((s, p) => s + p.points, 0)));
   const round = (x: number) => Math.round(x * 100) / 100;
   return {

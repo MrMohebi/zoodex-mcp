@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.8.1 (2026-11-29)
+
+- **Fix: vendors were reported as "can't deliver" when the app delivers fine.** `can_delivery` only says whether a
+  restaurant runs its own courier (پیک رستوران). When it's false, Zoodex's own courier (پیک زودکس) delivers. The
+  per-vendor `price: -1` / "امکان ارسال وجود ندارد" rows of `shipping/calculate` describe that own courier too, and
+  the web app ignores them. Vendors and cart lines now show `courier: "zoodex" | "vendor"`.
+  `zoodex_cart_shipping` and the checkout preview report `deliverable` and `delivery_fee_toman` from
+  `total_shipping_price`, which is what the app charges.
+- Courier delivery is reported as blocked only when the web app blocks it: checkout `ordering.status` is false, or the
+  address gets no quote at all. `zoodex_vendor_details` gives a range check only for restaurants with their own
+  courier ("خارج از محدوده").
+- Scoring: the `need_delivery` −15 penalty now applies only when a restaurant's own courier doesn't reach you.
+  Before, it hit almost every vendor.
+- **Fix: timeouts on parallel cart adds.** Cart writes are queued per cart. A write that times out re-reads the cart
+  and reports success if the change landed, so it isn't added twice. Reads are retried once after a timeout.
+
 ## 0.8.0 (2026-11-28)
 
 - **One-step sign-in for the hosted server.** Add `https://zoodex.m17i.xyz/mcp` to ChatGPT, Claude, Claude Code or

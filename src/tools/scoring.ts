@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { courierOf, vendorCourierQuote } from "../delivery.js";
 import { product as productView, toToman } from "../format.js";
 import {
   ageInDays,
@@ -224,7 +225,10 @@ export function registerScoringTools(ctx: Ctx) {
         only_open: z.boolean().default(false).describe("Drop vendors that aren't open right now."),
         exclude_disliked: z.boolean().default(true).describe("Drop items matching your dislikes or avoided vendors (otherwise they get a heavy penalty)."),
         max_per_vendor: z.number().int().min(1).max(50).default(2).describe("Diversity: at most this many results from one vendor."),
-        need_delivery: z.boolean().default(false).describe("The user wants courier delivery: vendors that report they can't deliver right now get a -15 penalty."),
+        need_delivery: z
+          .boolean()
+          .default(false)
+          .describe("The user wants courier delivery: restaurants with their own courier whose range doesn't reach the user's location get a -15 penalty."),
         weights: weightsSchema,
       },
       annotations: READ_ONLY,
@@ -318,7 +322,9 @@ export function registerScoringTools(ctx: Ctx) {
           comment_count: Number(brief?.comment_count ?? 0),
           rates: comments?.rates,
           min_order_toman: toToman(brief?.minimum_price_order),
-          can_delivery: brief?.can_delivery,
+          courier: courierOf(brief?.can_delivery),
+          // Only a restaurant's own courier has a range; Zoodex's fleet delivers everywhere the vendor is listed.
+          own_courier: brief?.can_delivery === true ? await vendorCourierQuote(client, slug, coords) : undefined,
           closed_reason: brief?.close_store_reason || undefined,
         });
       });
@@ -351,7 +357,8 @@ export function registerScoringTools(ctx: Ctx) {
         const overBudget = !!budget && (r.variety.final_price_toman ?? 0) > budget;
         if (args.only_open && !isOpen) continue;
         if (args.exclude_disliked && (t.disliked || t.avoidedVendor)) continue;
-        const noDelivery = args.need_delivery && st.can_delivery === false;
+        const outOfRange = st.courier === "vendor" && st.own_courier?.in_range === false;
+        const noDelivery = args.need_delivery && outOfRange;
         const s = finalScore({ quality: q.value, popularity: pop, taste: t, value: v.value, isOpen, overBudget, noDelivery }, weights);
 
         const reasons: string[] = [];
@@ -365,7 +372,7 @@ export function registerScoringTools(ctx: Ctx) {
         if (t.parts.favorite) reasons.push("in your favorites");
         if (r.variety.discount_percent) reasons.push(`${r.variety.discount_percent}% off`);
         if (med) reasons.push(`price ${r.variety.final_price_toman} vs. median ${Math.round(med)} toman`);
-        if (st.can_delivery === false) reasons.push("vendor reports it can't deliver to you right now (pickup may still work)");
+        if (outOfRange) reasons.push("outside this restaurant courier's range for your address (pickup may still work)");
         if (r.vendorStatus && r.vendorStatus !== "OPEN") reasons.push("pre-order only right now: choose a time with zoodex_cart_set_preorder");
 
         scored.push({
@@ -373,7 +380,7 @@ export function registerScoringTools(ctx: Ctx) {
           title: r.view.title,
           variety_id: r.variety.variety_id,
           product_id: r.view.product_id,
-          vendor: { slug: r.vendorSlug, title: st.title ?? r.view.vendor?.title, status: r.vendorStatus, min_order_toman: st.min_order_toman, can_delivery: st.can_delivery },
+          vendor: { slug: r.vendorSlug, title: st.title ?? r.view.vendor?.title, status: r.vendorStatus, min_order_toman: st.min_order_toman, courier: st.courier, ...(outOfRange ? { out_of_delivery_range: true } : {}) },
           best_seller: bestSeller,
           price_toman: r.variety.price_toman,
           final_price_toman: r.variety.final_price_toman,

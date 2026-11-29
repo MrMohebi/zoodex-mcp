@@ -81,6 +81,22 @@ export class ZoodexClient {
   }
 
   async request<T = any>(method: HttpMethod, path: string, opts: RequestOptions = {}): Promise<T> {
+    // Cart writes are serialized per cart: the backend locks the cart, so parallel adds pile up and time out.
+    if (method !== "GET" && /^\/?v3\/order-cart\//.test(path)) {
+      const cartToken = (opts.body as any)?.cart_token ?? (opts.query as any)?.cart_token ?? this.session.state.cartToken ?? this.session.file;
+      return withCartLock(String(cartToken), () => this.requestOnce<T>(method, path, opts));
+    }
+    if (method !== "GET") return this.requestOnce<T>(method, path, opts);
+    // Reads are safe to repeat: retry once on a network error / timeout.
+    try {
+      return await this.requestOnce<T>(method, path, opts);
+    } catch (e) {
+      if (e instanceof ZoodexApiError && e.status === 0) return this.requestOnce<T>(method, path, opts);
+      throw e;
+    }
+  }
+
+  private async requestOnce<T = any>(method: HttpMethod, path: string, opts: RequestOptions = {}): Promise<T> {
     const auth = opts.auth ?? "none";
     if (auth === "required" && !this.session.isLoggedIn && !(await this.relogin())) throw new NotLoggedInError();
 
@@ -220,6 +236,25 @@ export class ZoodexClient {
     }
     return json as T;
   }
+}
+
+/** One queue of writes per cart token (shared by every client in this process). */
+const cartLocks = new Map<string, Promise<unknown>>();
+
+function withCartLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = cartLocks.get(key) ?? Promise.resolve();
+  const run = prev.then(fn, fn);
+  const tail = run.catch(() => undefined);
+  cartLocks.set(key, tail);
+  tail.then(() => {
+    if (cartLocks.get(key) === tail) cartLocks.delete(key);
+  });
+  return run;
+}
+
+/** True for a network error or timeout (the request may or may not have reached the server). */
+export function isNetworkError(e: unknown): boolean {
+  return e instanceof ZoodexApiError && e.status === 0;
 }
 
 /** Pull a human-readable message out of Laravel-style error bodies. */

@@ -34,7 +34,8 @@ All four components are 0–1. The weights are defaults; the user can change the
 user's budget gets −15. A vendor that is not open now (pre-order only) gets −5. Grocery stores
 (butcher, supermarket, fruit…) and temporarily closed vendors are left out of meal rankings, and at
 most 2 results come from one vendor, so the list compares different places. With `need_delivery: true`,
-vendors that report they can't deliver right now get −15.
+restaurants whose own courier doesn't reach the user get −15. Most vendors are delivered by Zoodex's
+courier (`courier: "zoodex"`): that is normal delivery, not "can't deliver".
 
 Sponsored placement and ad position are **ignored**.
 

@@ -24,7 +24,7 @@ them; they are always normalized to sum to 1.
 | Best-seller tag per dish (پرفروش, from the vendor menu) | yes | Popularity (dish part) |
 | Dish rating | field exists, almost always 0 | Quality (25% blend when present) |
 | Orders per dish or vendor | **not exposed** | Replaced by review count plus the best-seller tag, the closest public measures of how many people ordered. |
-| Can deliver now / temporarily closed | yes (`can_delivery`, `close_store_reason`) | Penalty or filter |
+| Restaurant courier out of range / temporarily closed | yes (own-courier quote from `v3/vendors/shipping`, `close_store_reason`) | Penalty or filter |
 | The user's own past orders (dishes, vendors, prices, dates) | yes, logged-in users | Taste |
 | Favorites, liked or disliked ingredients, budget | yes | Taste and penalties |
 | Price, discount, stock, open status | yes | Value and penalties |
@@ -93,7 +93,7 @@ with "70% off" scores lower than a fairly priced item with 20% off. This case is
 | Vendor on the user's avoid list | −40, and excluded by default |
 | Over the user's budget | −15 |
 | Vendor not open now (pre-order only) | −5 (or excluded with `only_open`) |
-| User needs delivery (`need_delivery`) and the vendor reports it can't deliver now | −15 |
+| User needs delivery (`need_delivery`), the restaurant uses its own courier, and that courier's range doesn't reach the user | −15 |
 | Vendor temporarily closed (`close_store_reason`) | excluded, since it can't take orders |
 | Grocery store in a meal ranking | excluded |
 | More than 2 results from one vendor | trimmed (`max_per_vendor`), so you compare places |

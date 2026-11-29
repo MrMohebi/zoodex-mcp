@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { courierOf } from "../delivery.js";
 import { product, stripNoise, TOMAN_PER_RIAL_NOTE, toToman, unitPrice, vendor } from "../format.js";
 import { type Ctx, defineTool, pagination, path, READ_ONLY } from "./helpers.js";
 
@@ -177,7 +178,7 @@ export function registerMarketTools(ctx: Ctx) {
               title: b.title,
               rate: b.rate,
               min_order_toman: toToman(b.minimum_price_order),
-              can_delivery: b.can_delivery,
+              courier: courierOf(b.can_delivery),
               pickup: !!b.is_in_person,
               ...(b.close_store_reason ? { temporarily_closed: b.close_store_reason } : {}),
             });

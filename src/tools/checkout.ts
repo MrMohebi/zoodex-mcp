@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { config } from "../config.js";
 import { address, annotateMoney, cart as cartView, stripNoise, TOMAN_PER_RIAL_NOTE, toToman } from "../format.js";
+import { shippingView } from "../delivery.js";
 import { preorderIssues } from "./cart.js";
 import { type Ctx, defineTool, ensureCartToken, path, READ_ONLY } from "./helpers.js";
 
@@ -112,11 +113,18 @@ export function registerCheckoutTools(ctx: Ctx) {
         if (delivery === "courier") {
           shipping = await client
             .get("v3/order-cart/shipping/calculate", { auth: "required", query: { cart_token: cartToken, address_id: addressId } })
-            .then((r) => annotateMoney(stripNoise(r)))
+            .then((r) => shippingView(r))
             .catch((e) => ({ error: e.message }));
         }
         const needsSlot = await preorderIssues(ctx, details);
         const blocking = needsSlot.map((v) => `${v.vendor} only takes pre-orders: set a time with zoodex_cart_set_preorder (next slots: ${v.next_slots.join(", ")}).`);
+        // Same rule as the web checkout: courier delivery is off only when ordering.status is false (pickup only),
+        // or when the address gets no courier quote at all (total_shipping_price < 0).
+        if (delivery === "courier" && checkout?.ordering && !checkout.ordering.status) {
+          blocking.push(`Courier delivery isn't available right now${checkout.ordering.alert_message ? ` (${checkout.ordering.alert_message})` : ""}: use delivery='pickup'.`);
+        } else if (delivery === "courier" && shipping && "deliverable" in shipping && !shipping.deliverable) {
+          blocking.push("No courier delivers to this address: pick another address (zoodex_select_address) or use delivery='pickup'.");
+        }
         const scheduled = (details?.cart ?? []).filter((cv: any) => cv.specified_date).map((cv: any) => ({ vendor: cv.vendor?.title, scheduled_for: cv.specified_date }));
         return {
           preview: true,
