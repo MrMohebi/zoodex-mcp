@@ -16,7 +16,7 @@ import { registerOrderTools } from "./tools/orders.js";
 import { registerScoringTools } from "./tools/scoring.js";
 import { registerWalletTools } from "./tools/wallet.js";
 
-export const VERSION = "0.8.2";
+export const VERSION = "0.8.3";
 
 export const INSTRUCTIONS = `Zoodex is an Iranian food & grocery delivery app. These tools talk to the real Zoodex API on the user's behalf.
 
@@ -31,9 +31,9 @@ Typical flow:
    Food Party and Line Party (campaign_group_* product lines) items can't be pre-ordered (preorder_allowed: false): order them now only.
 3. Cart: zoodex_cart_set_item (variety_id + absolute quantity), zoodex_cart_view, zoodex_vendor_coupons / zoodex_select_coupon.
 4. Login when needed: zoodex_login_password (mobile + password; saves the password in the OS keychain and logs back in automatically, keeping the user logged in), or zoodex_login_start (SMS code) -> zoodex_login_verify. zoodex_set_password sets/resets a password via SMS code. Tokens are refreshed automatically.
-5. Checkout: zoodex_checkout_options -> zoodex_place_order confirm=false (preview) -> user confirms -> confirm=true. Give the user bank_url for online payment, then zoodex_payment_status.
+5. Checkout: zoodex_checkout_options -> zoodex_place_order confirm=false (preview) -> user confirms. The Zoodex wallet is always used first (only that wallet; BNPL/partner wallets only if the user asks). Wallet covers everything -> confirm=true places it. Otherwise give the user checkout_url (the Zoodex checkout page, same cart) with its on_the_page steps. Never give out bank gateway links: they only work from zoodex.ir.
 6. Fair food scoring: zoodex_taste_profile (action='rebuild' learns from order history) then zoodex_score_foods (query / vendor / deals) for a 0-100 score with a breakdown.
-7. Wallet: zoodex_wallet, zoodex_increase_credit (returns bank_url). Orders: zoodex_orders, zoodex_order_details, zoodex_reorder, zoodex_rate_order.
+7. Wallet: zoodex_wallet, zoodex_increase_credit (returns wallet_url, the Zoodex wallet page). Orders: zoodex_orders, zoodex_order_details, zoodex_reorder, zoodex_rate_order.
 
 Delivery: vendor.courier 'zoodex' (Zoodex's fleet) and 'vendor' (the restaurant's own courier) both deliver. The fee and whether the address is served come from zoodex_cart_shipping (deliverable, delivery_fee_toman) and the checkout preview, never from courier alone.
 

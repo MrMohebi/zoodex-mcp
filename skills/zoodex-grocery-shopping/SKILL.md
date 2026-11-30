@@ -75,7 +75,12 @@ For a list of items, the cheapest store per item is often not the best overall:
    **preview**.
 2. Show the items per store, the total, delivery, any scheduled time and the payment method. Resolve
    any `blocking_issues` (for example, a missing pre-order time) first.
-3. Only after the user explicitly confirms, call it again with `confirm: true`. For online payment,
-   give the user the `bank_url`.
+3. **Payment:** the Zoodex wallet is used first (the default). Don't offer BNPL or partner wallets unless
+   the user asks. Follow `payment.how` in the preview:
+   - `placed_here` (the wallet covers everything, or cash): only after an explicit yes, call
+     `zoodex_place_order` with `confirm: true`.
+   - `zoodex_checkout_page`: give the user `checkout_url` and the `on_the_page` steps; they place and pay
+     the order there (same cart). Nothing is ordered until then, so check `zoodex_orders` afterwards.
+   - Never give out a bank gateway link: gateways reject visitors that don't come from zoodex.ir.
 
 Never place an order or start a payment without that confirmation. Prices are in toman.

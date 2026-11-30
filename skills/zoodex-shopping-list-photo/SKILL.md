@@ -89,8 +89,13 @@ After the user approves the plan:
    store now or swap the item for a regular one.
 3. Call `zoodex_checkout_options`, then `zoodex_place_order` with `confirm: false` for a **preview**,
    and show it. Resolve any `blocking_issues`.
-4. Only after an explicit yes, call `zoodex_place_order` with `confirm: true`. For online payment, give
-   the user the `bank_url`.
+4. **Payment:** the Zoodex wallet is used first (the default). Don't offer BNPL or partner wallets unless
+   the user asks. Follow `payment.how` in the preview:
+   - `placed_here` (the wallet covers everything, or cash): only after an explicit yes, call
+     `zoodex_place_order` with `confirm: true`.
+   - `zoodex_checkout_page`: give the user `checkout_url` and the `on_the_page` steps; they place and pay
+     the order there (same cart). Nothing is ordered until then, so check `zoodex_orders` afterwards.
+   - Never give out a bank gateway link: gateways reject visitors that don't come from zoodex.ir.
 
 ## Rules
 

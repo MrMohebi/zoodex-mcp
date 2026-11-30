@@ -92,7 +92,7 @@ Prices are always in **toman**.
 ### Wallet
 
 - "What's my Zoodex wallet balance?"
-- "Add 200,000 toman to my wallet." *(You get a bank link.)*
+- "Add 200,000 toman to my wallet." *(You get a link to the Zoodex wallet page.)*
 - "Show my last 10 wallet transactions."
 - "Did my wallet top-up succeed?"
 
@@ -284,14 +284,14 @@ After the user confirms:
 { "payment_type": "online", "delivery": "courier", "use_wallet": true, "offer_code": "ABC123", "confirm": true }
 ```
 
-```json
-{ "placed": true, "order_id": 9700001, "bank_url": "https://…", "next_step": "Give the user bank_url to complete payment…" }
+```jsonc
+// the Zoodex wallet covers everything
+{ "placed": true, "order_id": 9700001, "payment": { "paid_from_zoodex_wallet_toman": 251000, "remaining_toman": 0, "how": "placed_here" } }
+// the bank is needed: nothing is placed, finish on the Zoodex checkout page
+{ "placed": false, "needs_browser": true, "checkout_url": "https://zoodex.ir/checkout", "on_the_page": ["…"] }
 ```
 
-```jsonc
-// tool: zoodex_payment_status: after paying in the browser
-{ "order_id": 9700001 }
-```
+After paying on the page, `zoodex_orders` shows the order.
 
 ### 6. Top up the wallet
 
@@ -301,13 +301,10 @@ After the user confirms:
 ```
 
 ```json
-{ "amount_toman": 200000, "bank_url": "https://…", "payment_item_id": 555 }
+{ "amount_toman": 200000, "current_balance_toman": 51000, "wallet_url": "https://zoodex.ir/user/wallet", "on_the_page": ["…"] }
 ```
 
-```jsonc
-// tool: zoodex_credit_payment_status
-{ "payment_item_id": 555 }
-```
+After paying on the page, `zoodex_wallet` shows the new balance.
 
 ### 7. Track and rate an order
 
@@ -554,7 +551,7 @@ Then pass them through:
 ### کیف پول
 
 - «موجودی کیف پول زودکسم چقدره؟»
-- «۲۰۰ هزار تومن کیف پولم رو شارژ کن.» *(لینک درگاه بانک بهت داده میشه.)*
+- «۲۰۰ هزار تومن کیف پولم رو شارژ کن.» *(لینک صفحه‌ی کیف پول زودکس بهت داده میشه.)*
 - «۱۰ تا تراکنش آخر کیف پولم رو نشون بده.»
 
 ### سفارش‌ها

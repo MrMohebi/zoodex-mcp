@@ -98,8 +98,8 @@ server, with state in KV instead of files.
 - **Shopping list → nearest store**: send a photo (or text) of your grocery list. Claude reads it, shows the different **brands and sizes** for each item with prices and the nearest store that has each one, then orders your choices from the **nearest supermarket that has everything in stock**. It splits across the fewest nearby stores only if it must, and checks stock and minimum orders.
 - **Pre-ordering (scheduled delivery)**: see today's and tomorrow's 30-minute slots, schedule by day + time (`tomorrow 13:00`) or go back to ASAP. Vendors that only take pre-orders are flagged when you add an item, and checkout won't proceed until a slot is set.
 - **Cart**: add, update or remove items (varieties, additionals, notes), remove a vendor, empty the cart, pre-order, vendor notes, delivery fee, order again, and Zoodex Plus.
-- **Checkout**: lists payment options (online, cash, wallet keys), courier or pickup, discount codes, wallet use and store credit. `zoodex_place_order` shows a preview first and only places the order when called with `confirm=true`. Online payments return a `bank_url` that you open to pay; you can then check the payment status.
-- **Wallet**: balances (Zoodex credit, other wallets, third-party and store credits), **top-up** through the bank gateway or a credit provider, top-up status, and history.
+- **Checkout**: lists payment options (online, cash, wallet keys), courier or pickup, discount codes, wallet use and store credit. `zoodex_place_order` shows a preview first and only places the order when called with `confirm=true`. Your Zoodex wallet is used first. If it covers the order, it's placed right away; otherwise you get a link to the Zoodex checkout page with the same cart, because bank gateways only accept visitors coming from zoodex.ir.
+- **Wallet**: balances (Zoodex credit, other wallets, third-party and store credits), **top-up** on the Zoodex wallet page, top-up status, and history.
 - **Orders**: current and past orders, details and tracking, support topics and tickets, and rating the vendor, courier and Zoodex.
 - **Location**: cities, place search (geocoding), set your location (with a service-area check), and manage saved addresses.
 - **Fair food scoring and skills**: `zoodex_score_foods` ranks dishes 0–100. It combines a Bayesian rating (a few 5★ votes can't win), popularity from review counts (log-scaled), your taste learned from your own order history, and value (real price first, discount capped). Every result explains its score. The taste profile is saved per account next to the session, and a new user's profile is built automatically on first use. Three Claude Code skills (`zoodex-food-scoring`, `zoodex-taste-profile`, `zoodex-what-to-eat`) use these tools. See [docs/SCORING.md](docs/SCORING.md).
@@ -327,7 +327,7 @@ You can skip SMS login. On zoodex.ir, open DevTools → Application → Local St
 | `zoodex_rate_order` | Rate the vendor, courier or Zoodex |
 | **Wallet** | |
 | `zoodex_wallet` | All balances |
-| `zoodex_increase_credit` | Top up the wallet (returns a payment link) |
+| `zoodex_increase_credit` | Top up the wallet (returns the Zoodex wallet page) |
 | `zoodex_credit_providers` / `zoodex_credit_payment_status` | Top-up providers and status |
 | `zoodex_wallet_history` | Wallet transactions |
 | **Scoring & taste** | |
@@ -449,7 +449,7 @@ The full formula and the reasoning behind it are in [docs/SCORING.md](docs/SCORI
 
 ## Safety
 
-- The server never pays on its own. Orders need an explicit `confirm=true` after a preview. Online payments and wallet top-ups only return a bank link, and you complete the payment in your browser.
+- The server never pays on its own. Orders need an explicit `confirm=true` after a preview. With `confirm=true` it can spend your Zoodex wallet balance (or place a cash order). Bank payments and top-ups only return a Zoodex page, and you pay there yourself.
 - Tokens are stored only on your machine, in `~/.zoodex-mcp/session.json` (file mode `0600`). Delete the file or call `zoodex_logout` to sign out.
 - A saved password (`zoodex_login_password`) goes into the **OS credential store**: the macOS Keychain item `zoodex-mcp`, or the system keyring on Linux. It is never written to the session file. Only on systems without a keychain does it fall back to `~/.zoodex-mcp/credentials.json` (mode `0600`), and the tool says so. It is used only to log back in to Zoodex. `zoodex_logout` deletes it.
 

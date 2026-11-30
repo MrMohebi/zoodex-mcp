@@ -1,9 +1,7 @@
 import { z } from "zod";
-import { config } from "../config.js";
 import { annotateMoney, stripNoise, toToman } from "../format.js";
+import { walletUrl } from "../payment.js";
 import { type Ctx, defineTool, pagination, path, READ_ONLY } from "./helpers.js";
-
-const RIAL_PER_TOMAN = 10;
 
 export function registerWalletTools(ctx: Ctx) {
   const { client } = ctx;
@@ -41,27 +39,25 @@ export function registerWalletTools(ctx: Ctx) {
     {
       title: "Top up wallet (increase credit)",
       description:
-        "Add money to the Zoodex wallet. Amount is in TOMAN. Returns bank_url for the user to open and pay; then call zoodex_credit_payment_status. " +
-        "Optionally pass a credit provider key (from zoodex_credit_providers) to top up via that provider. Confirm the amount with the user first.",
+        "Add money to the Zoodex wallet. Bank gateways only accept visitors coming from the Zoodex site, so this returns wallet_url (the Zoodex wallet page), " +
+        "where the user enters the amount and pays. No payment is started here. Amount is in TOMAN. Afterwards check zoodex_wallet.",
       input: {
         amount_toman: z.number().int().min(1000).describe("Amount in toman, e.g. 200000."),
         provider: z.string().optional().describe("Credit provider key from zoodex_credit_providers (default: bank gateway)."),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      annotations: READ_ONLY,
     },
     async ({ amount_toman, provider }) => {
-      const amount = amount_toman * RIAL_PER_TOMAN;
-      const callback = `${config.webUrl}/user/wallet/callback`;
-      const res: any = provider
-        ? await client.post("v3/users/credits/provider/increase", { amount, provider, callback }, { auth: "required" })
-        : await client.post("v3/users/credits/increase/payment-item", { amount, callback }, { auth: "required" });
+      const balance: any = await client.get("v3/users/credits/balance", { auth: "required" });
       return {
         amount_toman,
-        bank_url: res?.bank_url,
-        payment_item_id: res?.payment_item_id,
-        status: res?.status,
-        next_step: res?.bank_url ? "Give the user bank_url to pay in the browser, then check with zoodex_credit_payment_status (payment_item_id if available) or zoodex_wallet." : undefined,
-        raw: res?.bank_url ? undefined : res,
+        current_balance_toman: toToman(balance?.balance),
+        wallet_url: walletUrl(),
+        on_the_page: [
+          "Be logged in to zoodex.ir with the same account.",
+          `Enter ${amount_toman.toLocaleString("en-US")} toman${provider ? ` and choose ${provider}` : ""}, then pay.`,
+        ],
+        next_step: "Give the user wallet_url and the steps. After they pay, check zoodex_wallet.",
       };
     },
   );

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.3 (2026-11-30)
+
+- **No more bank gateway links.** Gateways check the Referer, so a link opened from a chat is rejected. When an order
+  needs the bank, `zoodex_place_order` places nothing and returns `checkout_url` (the Zoodex checkout page, same cart)
+  with the steps to follow there. `zoodex_increase_credit` returns the Zoodex wallet page.
+- **The Zoodex wallet is used first** (`use_wallet` is now true by default). If it covers the whole order,
+  `confirm=true` places it without the bank. BNPL and partner wallets are used only if the user asks.
+- The preview shows the order total, the wallet part and what remains. Placing an empty cart is refused.
+
 ## 0.8.2 (2026-11-29)
 
 - **Food Party and Line Party items can't be pre-ordered.** This covers Food Party (`food_parties`,
