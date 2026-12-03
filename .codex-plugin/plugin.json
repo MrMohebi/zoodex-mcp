@@ -1,7 +1,7 @@
 {
   "name": "zoodex",
-  "version": "0.8.3",
-  "description": "Order food and groceries on Zoodex from Codex: search, best deals, cart, checkout, wallet top-up, orders, shopping-list photos and fair personalized food scoring.",
+  "version": "1.0.0",
+  "description": "Skills for ordering food and groceries on Zoodex from Codex: what to eat, best deals, shopping-list photos, grocery price comparison, fair personalized food scoring and your taste profile. Connects to Zoodex's hosted MCP server (https://api.zoodex.ir/mcp).",
   "author": {
     "name": "MrMohebi",
     "url": "https://github.com/MrMohebi"
@@ -22,7 +22,7 @@
   "interface": {
     "displayName": "Zoodex",
     "shortDescription": "Food and grocery ordering on Zoodex",
-    "longDescription": "Search restaurants and supermarkets on Zoodex, find the best discounts, order from a photo of your shopping list (pick brands, nearest store), get fair personalized food scores, pre-order, check out, top up your wallet and track orders.",
+    "longDescription": "Connects Codex to Zoodex's hosted MCP server (sign in once on zoodex.ir) and adds skills that run on your machine: personal food recommendations, the best deals across Food Party, Golden Off and specials, ordering from a photo of your shopping list from the nearest store that has everything, price-per-kg comparison, fair food scores and a taste profile kept in ~/.zoodex.",
     "developerName": "MrMohebi",
     "category": "Lifestyle",
     "capabilities": [

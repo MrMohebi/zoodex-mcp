@@ -6,13 +6,16 @@ on:
   pull_request:
 
 jobs:
-  test:
+  skills:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
+      - name: Syntax check the skill scripts
+        run: for f in skills/*/scripts/*.mjs; do node --check "$f"; done
+      - name: Test the skill scripts
+        run: node --test skills/scripts.test.mjs
+      - name: Manifests parse
+        run: for f in .mcp.json .claude-plugin/*.json .codex-plugin/*.json .agents/plugins/*.json; do node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))" || exit 1; done

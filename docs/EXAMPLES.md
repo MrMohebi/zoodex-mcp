@@ -3,8 +3,9 @@
 [English](#prompts) · [فارسی](#نمونه-درخواستها)
 
 This page has two parts:
-- **Prompts** you can give Claude (or any MCP client), grouped by task.
-- **Worked flows** showing the tool calls the assistant makes and trimmed sample responses.
+- **Prompts** you can give Claude, ChatGPT, Codex or any MCP client, grouped by task.
+- **Worked flows** showing the tool calls the assistant makes, trimmed sample responses and, for the
+  skills, the script they run on your machine.
 
 Prices are always in **toman**.
 
@@ -14,15 +15,13 @@ Prices are always in **toman**.
 
 ### Getting started
 
-- *(hosted server)* Add `https://zoodex.m17i.xyz/mcp` to your app. It opens the Zoodex sign-in page once, and after that you just ask: "What are the best deals right now?"
+- Add `https://api.zoodex.ir/mcp` to your app. It opens zoodex.ir once, you tap **Allow**, and after that you just ask: "What are the best deals right now?"
 
-- "Which cities does Zoodex cover? Set mine to Kerman."
-- "I'm at Azadi Square in Kerman, use that as my location."
-- "Log me in with 0912xxxxxxx." *(Claude asks you for the SMS code.)*
-- "Log in with my password and keep me logged in." *(Type the password in the chat. It's saved in your keychain.)*
-- "I don't have a password yet. Set one for my account." *(An SMS code is sent first.)*
-- "Am I logged in? When does my token expire?"
+- "Which cities does Zoodex cover?"
+- "Is Azadi Square in Kerman inside the delivery area?"
+- "Save Azadi Square as my Work address." *(A new address becomes the default.)*
 - "Use my saved Home address for delivery."
+- "Who am I signed in as on Zoodex?"
 
 ### Finding food
 
@@ -38,7 +37,7 @@ Prices are always in **toman**.
 
 ### Best deals and discounts
 
-- "Find me the best food deals right now."
+- "Find me the best food deals right now." *(skill: zoodex-best-deals)*
 - "What's in Food Party today and until when?"
 - "Cheapest discounted pizza under 300,000 toman."
 - "Show deals sorted by how much money I save, not by percent."
@@ -70,14 +69,14 @@ Prices are always in **toman**.
 ### Supermarket (groceries)
 
 - "Which supermarkets deliver to me?"
-- "Where is low-fat milk cheapest per litre?"
+- "Where is low-fat milk cheapest per litre?" *(skill: zoodex-grocery-shopping)*
 - "Buy 2 litres of milk, a dozen eggs and toast bread from the cheapest store that has all of them."
 - "Show discounted dairy across the city, cheapest first."
 - "What categories does هایپر مارکت دومیس have? Show me its cleaning products."
 
 ### Shopping list photo
 
-- *(attach a photo of your list)* "Buy this list."
+- *(attach a photo of your list)* "Buy this list." *(skill: zoodex-shopping-list-photo)*
 - *(attach a photo)* "Show me the brands for each item, then order from the nearest store."
 - "My list: 2 low-fat milk, yogurt, Lighvan cheese, a tray of eggs, toast bread. Let me pick brands."
 - "Pick any brand that's in stock at the nearest store, except Kaleh for milk."
@@ -104,6 +103,13 @@ Prices are always in **toman**.
 - "My order is late, what support options do I have?"
 - "Rate my last order 5 stars for the restaurant and 4 for the courier."
 
+### Taste and recommendations (skills)
+
+- "What should I eat tonight? Something like what I usually order." *(zoodex-what-to-eat)*
+- "Rank the burgers near me." / "Score this restaurant's menu." *(zoodex-food-scoring)*
+- "I don't eat eggplant and I'm allergic to walnuts." *(zoodex-taste-profile)*
+- "What do you know about my taste?" / "Forget my taste."
+
 ### Full flows in one message
 
 - "I'm hungry, find something good and cheap for breakfast with a discount, compare the top 3 and let me pick."
@@ -114,20 +120,31 @@ Prices are always in **toman**.
 
 ## Worked flows
 
-### 1. Find the best deals
+### 1. Find the best deals (skill: zoodex-best-deals)
 
 **User:** "Find me the best food deals right now."
 
+The server lists each deal section on its own; the skill collects them and ranks them on your machine.
+
 ```jsonc
-// tool: zoodex_find_best_deals
-{ "min_discount_percent": 10, "limit": 10 }
+// tools (in parallel): zoodex_home_sections, then zoodex_deal_section for each product section
+{ "section": "food_parties", "limit": 50 }
+{ "section": "zoodex_offers", "limit": 50 }
+{ "section": "specials", "limit": 50 }
+// …cash_back, packland, golden, and any campaign_group_* from the home sections
 ```
 
-Response (trimmed):
+Each call is saved as one line of `~/.zoodex/work/deals.jsonl` (`{"tool", "args", "result"}`), then:
+
+```bash
+node skills/zoodex-best-deals/scripts/deals.mjs --min-discount 10 --limit 10 ~/.zoodex/work/deals.jsonl
+```
+
+Output (trimmed):
 
 ```json
 {
-  "city": "kerman",
+  "sort": "discount_percent",
   "product_deals": [
     {
       "product_id": 3864322,
@@ -140,12 +157,13 @@ Response (trimmed):
       "saving_toman": 163500,
       "can_buy": true,
       "source": "food_parties",
+      "preorder_allowed": false,
       "in_stock": 9
     }
   ],
   "total_product_deals_found": 12,
   "discounted_vendors": [
-    { "slug": "CityCafe", "title": "کافه شهر", "discount_percent": 20, "rate": 4.8, "source": "zoodex_offers" }
+    { "slug": "CityCafe", "title": "کافه شهر", "discount_percent": 20, "rate": 4.8, "source": "golden" }
   ],
   "sections": {
     "food_parties": { "title": "فود پارتی", "subtitle": "تا 60٪ تخفیف هیجان انگیز", "active": { "from": "2026-11-28 08:00:00", "to": "2026-11-28 11:00:00" }, "items": 15 }
@@ -153,66 +171,47 @@ Response (trimmed):
 }
 ```
 
-To look for one dish, add `query`. Use `sort_by` to rank by `saving` or `final_price`:
+To look for one dish, the skill also saves a discounted search and ranks by final price:
 
 ```jsonc
-// tool: zoodex_find_best_deals
-{ "query": "پیتزا", "max_price_toman": 300000, "sort_by": "final_price" }
+// tool: zoodex_search
+{ "query": "پیتزا", "scope": "products", "only_discounted": true, "limit": 100 }
 ```
 
-### 2. Log in with an SMS code
+```bash
+node skills/zoodex-best-deals/scripts/deals.mjs --query "پیتزا" --max-price 300000 --sort final_price ~/.zoodex/work/deals.jsonl
+```
+
+### 2. Fair food scores (skill: zoodex-food-scoring)
 
 ```jsonc
-// tool: zoodex_login_start
-{ "mobile": "09121234567" }
+// tool: zoodex_profile: the mobile number names the taste file
+{}
+// tool: zoodex_search
+{ "query": "برگر", "scope": "products", "limit": 60 }
+// for the top vendors: zoodex_vendor_details (level brief) and zoodex_vendor_reviews
+{ "vendor_slug": "cafeafel", "limit": 1 }
+```
+
+```bash
+node skills/zoodex-food-scoring/scripts/score.mjs --user 0912xxxxxxx --need-delivery --only-open ~/.zoodex/work/score.jsonl
 ```
 
 ```json
-{ "mobile": "09121234567", "is_new_user": false, "sms_code_sent": true, "code_length": 4, "code_expires_in_seconds": 120 }
-```
-
-```jsonc
-// tool: zoodex_login_verify
-{ "code": "1234" }
-```
-
-```json
-{ "logged_in": true, "full_name": "…", "default_address": { "address_id": 123, "title": "Home" }, "token_expires_at": "2026-12-05T07:08:02.915Z" }
-```
-
-The tokens are saved and refresh automatically, so you don't need to log in again for later requests.
-
-To use your existing browser login instead, open DevTools on zoodex.ir and copy the `token` entry from localStorage:
-
-```jsonc
-// tool: zoodex_set_tokens
-{ "access_token": "eyJ0eXAiOiJKV1Qi…", "refresh_token": "def50200…" }
-```
-
-### 2b. Log in with a password and stay logged in
-
-```jsonc
-// tool: zoodex_login_password: the user typed the password in the chat
-{ "mobile": "09121234567", "password": "…", "remember": true }
-```
-
-```json
-{ "logged_in": true, "full_name": "…", "stay_logged_in": "On: password saved in macOS Keychain (item 'zoodex-mcp'). Expired sessions are renewed automatically." }
-```
-
-From then on, if the refresh token is expired or revoked, the server logs in again with the saved password and retries the
-request, so you don't have to log in again. `zoodex_session` shows `stay_logged_in`, and `zoodex_logout` deletes the saved password.
-
-No password yet? Set one with an SMS code:
-
-```jsonc
-// tool: zoodex_set_password
-{ "action": "send_code" }
-```
-
-```jsonc
-// tool: zoodex_set_password
-{ "action": "set", "code": "12345", "password": "…" }
+{
+  "personalized": true,
+  "results": [
+    {
+      "score": 78.4,
+      "title": "برگر ذغالی",
+      "variety_id": 257743,
+      "vendor": { "slug": "cafeafel", "title": "کافه وافل", "courier": "zoodex" },
+      "final_price_toman": 240000,
+      "components": { "quality": 0.9, "popularity": 0.71, "taste": 0.62, "value": 0.55 },
+      "reasons": ["vendor 4.7★ from 312 ratings → fair rating 4.64★ (high confidence)", "similar to \"برگر کلاسیک\" you ordered before"]
+    }
+  ]
+}
 ```
 
 ### 3. From search to the cart
@@ -270,19 +269,24 @@ No password yet? Set one with an SMS code:
 {}
 ```
 
-This lists the payment types (`online`, `cash`, or wallet keys such as `bnpl_219`), the pickup option and its discount, your wallet balance and your addresses.
+This lists the payment types (`online`, `cash`, or wallet keys such as `bnpl_219`), the pickup option and its discount, your wallet balance and your addresses. Only `online` can be placed from the chat; any other type always finishes on the Zoodex checkout page.
 
 ```jsonc
 // tool: zoodex_place_order: preview, nothing is submitted
 { "payment_type": "online", "delivery": "courier", "use_wallet": true, "offer_code": "ABC123", "confirm": false }
 ```
 
-After the user confirms:
+The preview returns the summary and a `quote` (trimmed): `{ "quote": "q_7f3a…", "payment": { "how": "placed_here", … }, … }`.
+
+After the user confirms, the same arguments plus `confirm: true` and that exact `quote`:
 
 ```jsonc
 // tool: zoodex_place_order
-{ "payment_type": "online", "delivery": "courier", "use_wallet": true, "offer_code": "ABC123", "confirm": true }
+{ "payment_type": "online", "delivery": "courier", "use_wallet": true, "offer_code": "ABC123", "confirm": true, "quote": "q_7f3a…" }
 ```
+
+If the cart, totals or arguments changed since the preview, nothing is placed: preview again, show the
+new summary and ask the user again.
 
 ```jsonc
 // the Zoodex wallet covers everything
@@ -350,20 +354,24 @@ After paying on the page, `zoodex_wallet` shows the new balance.
 { "vendor_slug": "DOMIS", "query": "ماست" }
 ```
 
-### 9. Groceries: cheapest per litre, then add to the cart
+### 9. Groceries: cheapest per litre, then add to the cart (skill: zoodex-grocery-shopping)
 
 ```jsonc
-// tool: zoodex_market_compare
-{ "query": "شیر کم چرب", "sort_by": "unit_price", "limit": 5 }
+// tool: zoodex_search
+{ "query": "شیر کم چرب", "kind": "supermarket", "scope": "products", "limit": 100 }
 ```
 
-Response (trimmed):
+```bash
+node skills/zoodex-grocery-shopping/scripts/grocery.mjs compare --item "شیر کم چرب" --sort unit_price --limit 5 ~/.zoodex/work/grocery.jsonl
+```
+
+Output (trimmed):
 
 ```json
 {
   "skipped_closed_stores": 1,
   "results": [
-    { "title": "شير کم چرب مدت دار پگاه 1 ليتري", "variety_id": 1234567, "store": { "slug": "karizmarket", "title": "کاریز مارکت", "min_order_toman": 70000 }, "final_price_toman": 120000, "size": "1 لیتری", "price_per_unit": { "toman": 120000, "per": "litre" }, "in_stock": 2 }
+    { "title": "شير کم چرب مدت دار پگاه 1 ليتري", "variety_id": 1234567, "store": { "slug": "karizmarket", "title": "کاریز مارکت", "min_order_toman": 70000 }, "final_price_toman": 120000, "size": "1 ليتري", "price_per_unit": { "toman": 120000, "per": "litre" }, "in_stock": 2 }
   ]
 }
 ```
@@ -416,16 +424,31 @@ Adding an item from a vendor that only takes pre-orders returns a hint:
 { "vendor_slug": "karizmarket", "asap": true }
 ```
 
-### 11. Shopping list photo → brands → nearest store
+### 11. Shopping list photo → brands → nearest store (skill: zoodex-shopping-list-photo)
 
-Claude reads the photo itself and builds the list, e.g. `شیر کم چرب ×2، ماست، تخم مرغ، نان تست`. Then:
+Claude reads the photo itself and builds the list, e.g. `شیر کم چرب ×2، ماست، تخم مرغ، نان تست`. Then,
+with every call saved to `~/.zoodex/work/list.jsonl`:
 
 ```jsonc
-// tool: zoodex_grocery_item_options (one call per item)
-{ "item": "ماست", "exclude": ["چیپس", "پفک", "موسیر", "چاشنی"], "max_options": 6 }
+// tools: zoodex_list_addresses, zoodex_market_list_stores { "limit": 20 } (then offset 20, 40… while has_more),
+// and zoodex_vendor_details { "vendor_slug": "DOMIS", "level": "full" } for stores whose location isn't known yet
 ```
 
-Response (trimmed):
+```bash
+G=skills/zoodex-grocery-shopping/scripts/grocery.mjs
+node $G stores ~/.zoodex/work/list.jsonl                   # nearest supermarkets (locations kept for a week)
+```
+
+```jsonc
+// tool: zoodex_search (one call per item)
+{ "query": "ماست", "kind": "supermarket", "scope": "products", "limit": 100 }
+```
+
+```bash
+node $G options --item "ماست" --exclude "چیپس,پفک,موسیر,چاشنی" --max 6 ~/.zoodex/work/list.jsonl
+```
+
+Output (trimmed):
 
 ```json
 {
@@ -438,22 +461,21 @@ Response (trimmed):
 
 After the user picks (e.g. "1a 2c 3b 4a"):
 
-```jsonc
-// tool: zoodex_grocery_plan: nearest store that has everything
-{ "items": [{ "option_id": "m:768707", "quantity": 1 }, { "option_id": "m:147040", "quantity": 2 }], "max_stores": 1 }
+```bash
+node $G plan --items '[{"option_id":"m:768707","quantity":1},{"option_id":"m:147040","quantity":2}]' --max-stores 1 ~/.zoodex/work/list.jsonl
 ```
+
+If nearer stores haven't been checked for an item yet, the plan says `"status": "need_more_data"` with
+`to_check` entries; the assistant calls `zoodex_market_browse` with each `vendor_slug` + `query`, saves
+them and runs `plan` again:
 
 ```json
-{ "summary": "Everything is available at هایپر مارکت دومیس (0.73 km), the nearest store that has all 2 items.", "total_toman": 410000, "plan": [{ "store": { "title": "هایپر مارکت دومیس", "distance_km": 0.73, "min_order_toman": 150000 }, "meets_minimum_order": true, "items": ["…"] }] }
+{ "status": "ok", "summary": "Everything is at هایپر مارکت دومیس (0.73 km), the nearest store that has all 2 items.", "total_toman": 410000, "plan": [{ "store": { "title": "هایپر مارکت دومیس", "distance_km": 0.73, "min_order_toman": 150000 }, "meets_minimum_order": true, "items": ["…"] }], "cart_lines": [{ "variety_id": 4101, "quantity": 1 }, { "variety_id": 4102, "quantity": 2 }] }
 ```
 
-```jsonc
-// tool: zoodex_grocery_plan: same items, after the user approves the plan
-{ "items": [{ "option_id": "m:768707", "quantity": 1 }, { "option_id": "m:147040", "quantity": 2 }], "add_to_cart": true }
-```
-
-If no single store has everything, `not_found` says where each missing item is available. You can then
-choose another brand, allow `max_stores: 2`, or skip the item.
+After the user approves the plan, each `cart_lines` entry goes to `zoodex_cart_set_item`. If no single
+store has everything, `not_found` says where each missing item is. You can then choose another brand,
+allow `--max-stores 2`, or skip the item.
 
 ### 12. Search filters
 
@@ -484,11 +506,10 @@ Then pass them through:
 
 ### شروع
 
-- «زودکس تو چه شهرهایی هست؟ شهرم رو کرمان بذار.»
-- «من نزدیک میدان آزادی کرمانم، اینجا رو موقعیتم بذار.»
-- «با شماره ۰۹۱۲xxxxxxx وارد حسابم شو.» *(Claude کد پیامکی رو ازت می‌پرسه.)*
-- «با رمزم وارد شو و همیشه وارد بمون.» *(رمز رو تو چت بنویس. در Keychain ذخیره میشه.)*
-- «رمز ندارم، برای حسابم رمز بذار.»
+- آدرس `https://api.zoodex.ir/mcp` رو به برنامه‌ات اضافه کن. یک بار zoodex.ir باز میشه، **اجازه** رو می‌زنی و تمام.
+- «زودکس تو چه شهرهایی هست؟»
+- «میدان آزادی کرمان تو محدوده‌ی ارسال هست؟»
+- «میدان آزادی رو به اسم «محل کار» به آدرس‌هام اضافه کن.»
 - «آدرس خونه‌ام رو برای ارسال انتخاب کن.»
 
 ### پیدا کردن غذا
@@ -560,6 +581,13 @@ Then pass them through:
 - «۵ تا سفارش آخرم رو نشون بده.»
 - «سفارشم دیر کرده، چه گزینه‌های پشتیبانی دارم؟»
 - «به رستوران سفارش آخرم ۵ ستاره و به پیک ۴ ستاره بده.»
+
+### سلیقه و پیشنهاد (مهارت‌ها)
+
+- «امشب چی بخورم؟ یه چیزی شبیه همونایی که همیشه سفارش میدم.»
+- «برگرهای نزدیکم رو رتبه‌بندی کن.»
+- «بادمجون نمی‌خورم و به گردو حساسیت دارم.»
+- «از سلیقه‌ی من چی می‌دونی؟»
 
 ### یک‌جا
 
