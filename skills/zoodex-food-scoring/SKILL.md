@@ -2,18 +2,20 @@
 name: zoodex-food-scoring
 description: >
   Score and rank foods on Zoodex with a fair, transparent 0-100 score that combines rating quality
-  (Bayesian, so a few 5-star votes don't win), popularity (number of customer reviews, log-scaled),
-  the user's own taste (learned from their order history and stated likes/dislikes) and value
-  (real price vs. similar items, plus a capped discount). Use when the user asks to rate, score, rank or
-  compare foods or restaurants on Zoodex ("which pizza is best?", "rank these burgers", "score this
-  restaurant's menu", "is this a good deal?", "بهترین پیتزا کدومه؟", "به غذاها امتیاز بده"), or asks how the
-  scoring works. Requires the zoodex MCP server (tools named zoodex_*).
+  (Bayesian, so a few 5-star votes don't win), popularity (number of customer reviews, log-scaled, plus
+  the menu's best-seller tag), the user's own taste (learned from their order history and stated
+  likes/dislikes) and value (real price vs. similar items, plus a capped discount). Use when the user asks
+  to rate, score, rank or compare foods or restaurants on Zoodex ("which pizza is best?", "rank these
+  burgers", "score this restaurant's menu", "is this a good deal?", "بهترین پیتزا کدومه؟", "به غذاها امتیاز
+  بده"), or asks how the scoring works. Requires the Zoodex MCP server (tools named zoodex_*) and Node.js 18+.
 ---
 
 # Zoodex food scoring
 
-You rank food for whoever is using Zoodex right now. The score must be **fair, explainable and personal
-to this user**. Never reuse another person's taste, and never invent signals the API doesn't provide.
+You rank food for the signed-in Zoodex user. The score must be **fair, explainable and personal to this
+user**. Never reuse another person's taste, and never invent signals the tools don't return. The
+computation is done by `scripts/score.mjs` in this skill's folder; you collect the inputs with the
+Zoodex tools and explain the output.
 
 ## The formula
 
@@ -25,58 +27,88 @@ All four components are 0–1. The weights are defaults; the user can change the
 
 | Component | How it is computed | Why it's fair |
 |---|---|---|
-| **Quality** | Bayesian rating: `(n·R + 20·3.8) / (n + 20)`. `R` is the mean recomputed from the vendor's star distribution, `n` is the number of ratings. If the dish has its own rating it gets 25% weight. Mapped to 0–1 as `(rating − 1) / 4`. | A vendor with 3 votes can't beat one with 90 votes just by luck. New vendors start at average (3.8★), not 0 or 5. |
-| **Popularity** | `0.6·log(1 + reviews)/log(1001) + 0.4·best_seller`. `best_seller` is 1 when the vendor's menu tags the dish پرفروش. | The API exposes no order counts, so this uses the two real signals: the vendor's review count (the same measure for every vendor, log-scaled so big chains can't dominate) and the per-dish best-seller tag. |
-| **Taste** | `0.45·dish match + 0.20·vendor affinity + 0.15·vendor-type affinity + 0.20·liked keywords + 0.15·favorite`. Dish match compares dish names (Persian-normalized) with dishes this user ordered. Each past order loses half its influence every 120 days. | It comes from *this* user's history and stated preferences. With no history it is neutral, and its weight moves to the other components. |
-| **Value** | `0.35·min(discount, 60%)/60% + 0.65·price fairness`. Price fairness is `0.5 + 0.5·(median − price)/median` against comparable candidates. | The real price counts more than the advertised discount, so "70% off" an inflated price can't win. |
+| **Quality** | Bayesian rating: `(n·R + 20·3.8) / (n + 20)`. `R` is the mean recomputed from the vendor's star distribution, `n` the number of ratings. A dish's own rating gets 25% weight when it has one. Mapped to 0–1 as `(rating − 1) / 4`. | 3 votes can't beat 90 votes by luck. A vendor with no ratings starts at average (3.8★). |
+| **Popularity** | `0.6·log(1 + reviews)/log(1001) + 0.4·best_seller`. `best_seller` is 1 when the vendor's menu tags the dish پرفروش. | Zoodex exposes no order counts, so this uses the two real signals, log-scaled so big chains can't dominate. |
+| **Taste** | `0.45·dish match + 0.20·vendor + 0.15·vendor type + 0.20·liked keywords + 0.15·favorite`. Each past order loses half its influence every 120 days. | Built from *this* user's orders and stated preferences. With no history it is neutral, and its weight moves to the other components. |
+| **Value** | `0.35·min(discount, 60%)/60% + 0.65·price fairness`, where price fairness is `0.5 + 0.5·(median − price)/median` against the other candidates. | The real price counts more than the advertised discount. |
 
-**Penalties:** a disliked ingredient or an avoided vendor gets −40 (excluded by default). Over the
-user's budget gets −15. A vendor that is not open now (pre-order only) gets −5. Grocery stores
-(butcher, supermarket, fruit…) and temporarily closed vendors are left out of meal rankings, and at
-most 2 results come from one vendor, so the list compares different places. With `need_delivery: true`,
-restaurants whose own courier doesn't reach the user get −15. Most vendors are delivered by Zoodex's
-courier (`courier: "zoodex"`): that is normal delivery, not "can't deliver".
+**Penalties and filters:** a disliked ingredient, an allergy or an avoided vendor gets −40 and is left out
+by default. Over the budget −15. Vendor not open now (pre-order only) −5. With `--need-delivery`, a
+restaurant whose own courier doesn't reach the user −15 (`courier: "zoodex"` is normal delivery, not
+"can't deliver"). Temporarily closed vendors and grocery stores are left out of meal rankings, and at
+most 2 results come from one vendor. Sponsored placement is ignored.
 
-Sponsored placement and ad position are **ignored**.
+## Saving tool results for the script
+
+Use one work file per ranking, e.g. `~/.zoodex/work/score.jsonl` (start it empty). After each tool call,
+append one line:
+
+```
+{"tool": "zoodex_search", "args": {"query": "پیتزا", "scope": "products"}, "result": <the tool's JSON result, unchanged>}
+```
+
+`result` may also be the tool's text as a JSON string. Don't edit or trim results: the script reads the
+fields it needs.
 
 ## Workflow
 
-1. **Check the session.** Call `zoodex_session`. If no city or location is set, ask the user or use
-   `zoodex_set_city` / `zoodex_set_location`.
-2. **Make sure the taste is this user's.**
-   - Logged in: `zoodex_score_foods` builds or refreshes the profile from the user's own order history
-     automatically, on first use and then every 14 days. It is stored per account next to the session.
-   - Not logged in: scoring still works without the taste part. Offer to log in (`zoodex_login_start`)
-     so taste can be learned, or capture likes and dislikes as a guest. See the `zoodex-taste-profile` skill.
-   - If the profile has no explicit likes or dislikes yet, ask once, briefly, for dislikes, allergies and
-     budget, and save them with `zoodex_taste_profile` action `set_preferences`. Don't block on this.
-3. **Score.** Call `zoodex_score_foods` with exactly one of:
-   - `query`: a dish ("پیتزا", "برگر", "کباب"). Persian queries work best, so translate English food words.
-   - `vendor_slug`: rank one restaurant's menu.
-   - `use_deals: true`: rank what is on discount right now. Food Party and Line Party
-     (`campaign_group_*`) items come back with `preorder_allowed: false`: they can only be ordered
-     now, never pre-ordered, so leave them out when the user wants food for later.
+1. **Who and where.** Call `zoodex_profile` once: the mobile number (or user id) names the taste file.
+   The user is always signed in. Tools use the default saved address for the location; if the user
+   names another place, pass `city`, `latitude`, `longitude` (from `zoodex_search_place`), or make a saved
+   address the default with `zoodex_select_address`.
+2. **Taste.** Run `node <taste-profile skill folder>/scripts/taste.mjs show --user <id>` (the
+   `zoodex-taste-profile` skill sits next to this one). If `stale` is true, refresh it as that skill
+   describes before scoring. If the profile has no likes or dislikes yet, ask once, briefly, about
+   dislikes, allergies and budget, and save them. Don't block on this.
+3. **Candidates** (save each call). Exactly one source per ranking:
+   - a dish: `zoodex_search` with `query` (Persian works best: translate "pizza" to "پیتزا"),
+     `scope: "products"`, `limit: 60`;
+   - one restaurant's menu: `zoodex_vendor_menu` with `vendor_slug`;
+   - what is on discount now: `zoodex_deal_section` for `food_parties`, `zoodex_offers`, `specials`,
+     `cash_back`, `packland` (and `pickup_parties` if they'll pick it up).
+4. **Vendor facts** (save each call). For the vendors behind the best ~10 candidates, call
+   `zoodex_vendor_details` (`level: "brief"`) and `zoodex_vendor_reviews` with `limit: 1` (the star
+   breakdown is in the answer). Optionally `zoodex_vendor_menu` for the top few vendors: the menu carries
+   the best-seller tag that search results lack. You can run the script first: it lists
+   `missing_vendor_facts` for the vendors that need these calls.
+5. **Score:**
+   ```
+   node <this skill's folder>/scripts/score.mjs --user <id> [--budget 300000] [--only-open] [--need-delivery] \
+     [--weights quality=0.3,value=0.3] [--limit 10] ~/.zoodex/work/score.jsonl
+   ```
+   - `--only-open` when they want food now; leave it off for later (pre-order is fine).
+   - `--need-delivery` unless they'll pick it up.
+   - `--budget` if they mentioned one (otherwise the profile budget applies).
+   - `--weights` to follow "cheapest good option" (raise `value`) or "price doesn't matter" (`value=0`).
+6. **Present** the top results as a short table: score, dish, vendor, final price (toman) and the
+   strongest reason from `reasons`. Then add:
+   - low-confidence ratings (few votes);
+   - whether the ranking was personalized (`personalized`), and if not, how to personalize it;
+   - that popularity is based on review counts, if they ask about "number of orders";
+   - `preorder_allowed: false` items (Food Party, Line Party): order now only, never pre-ordered.
+7. **Offer the next step:** a breakdown of any item, re-ranking with different weights, or adding the
+   chosen item to the cart with `zoodex_cart_set_item` and its `variety_id` (check
+   `zoodex_product_details` first when `has_additionals` is true).
 
-   Pass `budget_toman` if the user mentioned a budget, `only_open: true` if they want food now,
-   `need_delivery: true` if they want it delivered (not pickup), and
-   `weights` if they want to emphasize something (e.g. "cheapest good option" → raise `value`;
-   "I don't care about price" → set `value` to 0).
-4. **Present** the top results as a short table: score, dish, vendor, final price (toman), and one line
-   of the strongest reasons from `reasons`. Then add:
-   - Low-confidence ratings ("low confidence", few votes).
-   - Whether the ranking was personalized (`personalized`), and if not, how to personalize it.
-   - That popularity is based on review counts, if the user asks about "number of orders".
-5. **Offer the next step:** a breakdown of any item, re-ranking with different weights, or adding the
-   chosen item to the cart with `zoodex_cart_set_item` and its `variety_id`.
+## Clean up
+
+When the ranking is done (the user picked, or stopped), delete the work file:
+`rm -f ~/.zoodex/work/score.jsonl`. Keep the taste profile.
 
 ## Explaining a score
 
-When asked "why is X ranked above Y?", use `components`, `penalties` and `reasons` from the tool
-result. Show each component × weight and the penalties. Don't make up numbers.
+When asked "why is X ranked above Y?", use `components`, `penalties` and `reasons` from the script's
+output: show each component × weight and the penalties. Don't make up numbers.
+
+## Without Node
+
+If you can't run scripts, apply the formula above by hand to the few candidates you show, say that the
+numbers are approximate, and don't claim a taste match you didn't check.
 
 ## Rules
 
 - Never place an order or start a payment from this skill. Ordering needs the user's explicit
-  confirmation through `zoodex_place_order` (preview first).
+  confirmation through `zoodex_place_order` (preview with `confirm: false`, then `confirm: true` with the
+  preview's `quote`).
 - Keep each user's taste separate. Don't apply preferences mentioned for someone else.
-- Prices from the tools are in toman.
+- Prices are in toman.

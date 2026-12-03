@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.0.0 (2026-12-03)
+
+**Breaking: this repo is now a skills package for Zoodex's own MCP server.** The TypeScript server, the
+Cloudflare Worker, the Docker image and the npm package are gone.
+
+- **Server:** add `https://api.zoodex.ir/mcp` (Streamable HTTP, OAuth). You sign in once on zoodex.ir and
+  tap Allow; there are no login tools, tokens, passwords or self-hosting any more. Tools that need a place
+  take optional `city` / `latitude` / `longitude` and otherwise use the default saved address
+  (`zoodex_select_address`, `zoodex_check_location` replace `zoodex_set_city` / `zoodex_set_location`).
+  The cart is the account's one cart, shared with the website and app.
+- **Plugin:** `.mcp.json` points Claude Code and Codex at the hosted server (`"type": "http"`); the plugin
+  ships only skills and their scripts.
+- **The server only handles requests, so the reasoning moved into the skills**, as small dependency-free
+  Node scripts that run on your machine on saved tool results:
+  - `zoodex-food-scoring/scripts/score.mjs`: the fair food score (was `zoodex_score_foods`).
+  - `zoodex-taste-profile/scripts/taste.mjs`: taste learned from `zoodex_orders` / `zoodex_order_details`
+    and `zoodex_favorites`, plus likes, dislikes, a new allergies list, avoided vendors, budget and weights,
+    stored in `~/.zoodex/taste/<mobile>.json` (was `zoodex_taste_profile`).
+  - New skill `zoodex-best-deals` with `scripts/deals.mjs`: merges the deal sections, Golden Off and
+    discounted searches and ranks them by discount, saving or final price (was `zoodex_find_best_deals`).
+  - `zoodex-grocery-shopping/scripts/grocery.mjs`: `compare` ranks one item across stores by price per
+    kg or litre (was `zoodex_market_compare`); `stores`, `options` and `plan` find the brands for each
+    shopping-list item and the nearest store that has everything (were `zoodex_grocery_nearest_stores`,
+    `zoodex_grocery_item_options`, `zoodex_grocery_plan`).
+  - The `zoodex_guide` workflows are the skills themselves.
+- All skills rewritten for the new tool names. Every one still previews before ordering and never
+  places an order or starts a payment without an explicit yes.
+- Tests for the scripts: `node --test skills/scripts.test.mjs` (the scoring and grocery tests carried over).
+- ChatGPT, claude.ai custom connectors, Cursor and other clients without plugin skills get the tools,
+  not the skills.
+
 ## 0.8.3 (2026-11-30)
 
 - **No more bank gateway links.** Gateways check the Referer, so a link opened from a chat is rejected. When an order

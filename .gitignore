@@ -1,9 +1,3 @@
-node_modules/
-dist/
-*.log
 .DS_Store
-session.json
-.env
-.wrangler/
-.dev.vars
-.wrangler-test.toml
+*.log
+node_modules/

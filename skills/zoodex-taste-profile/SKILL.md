@@ -1,62 +1,78 @@
 ---
 name: zoodex-taste-profile
 description: >
-  Learn, show and edit a Zoodex user's food taste profile, which personalizes food scores. It learns
-  dishes, vendors, vendor types and typical spend from the user's own order history, and stores
-  likes, dislikes, allergies, vendors to avoid and a budget. It is saved per account next to the Zoodex
-  session. Use when a new user starts using Zoodex scoring or recommendations, or when the user says what
-  they like or dislike ("I hate eggplant", "من قارچ دوست دارم", "no spicy food", "my budget is 300k"),
-  asks what Zoodex knows about their taste, wants to reset it, or wants scoring weights changed.
-  Requires the zoodex MCP server (tools named zoodex_*).
+  Learn, show and edit a Zoodex user's food taste profile, which personalizes food scores and
+  recommendations. It learns dishes, vendors, vendor types and typical spend from the user's own order
+  history, and stores likes, dislikes, allergies, vendors to avoid and a budget in a file on this machine
+  (~/.zoodex/taste/). Use when someone starts using Zoodex scoring or recommendations, or says what they
+  like or dislike ("I hate eggplant", "من قارچ دوست دارم", "I'm allergic to nuts", "no spicy food", "my
+  budget is 300k"), asks what Zoodex knows about their taste, wants to reset it, or wants scoring weights
+  changed. Requires the Zoodex MCP server (tools named zoodex_*) and Node.js 18+.
 ---
 
 # Zoodex taste profile
 
-Every account has its own profile:
-- `~/.zoodex-mcp/taste/<account-id>.json` for a logged-in account (the id is a hash of the mobile number).
-- `~/.zoodex-mcp/taste/guest.json` for preferences given while logged out. These carry over to the
-  account the first time it is built.
+The Zoodex server doesn't remember taste: the profile is a JSON file on the user's machine, one per
+account, managed by `scripts/taste.mjs` in this skill's folder:
 
-The profile is stored next to the session, so it survives restarts, never mixes accounts, and is kept
-after logout.
+```
+~/.zoodex/taste/<mobile or user id>.json      (mode 0600, folder 0700)
+```
 
-## New user (first use)
+Get the id once per conversation from `zoodex_profile` (the account's mobile number; the user id if
+there is no mobile). Every command takes `--user <id>`.
 
-1. Call `zoodex_session`.
-2. **Logged in:** call `zoodex_taste_profile` with `action: "rebuild"`. This learns from the user's past
-   orders:
-   - Cancelled orders are skipped, and so are grocery stores (butcher, supermarket, fruit…), which say
-     little about meal taste.
-   - Recent orders count more: half weight after 120 days.
+## Commands
 
-   Show a short summary: top dishes, favorite vendors, usual vendor types and typical item price. Ask
+```
+node <this skill's folder>/scripts/taste.mjs show  --user <id>
+node <this skill's folder>/scripts/taste.mjs learn --user <id> ~/.zoodex/work/taste.jsonl
+node <this skill's folder>/scripts/taste.mjs prefs --user <id> --add-dislikes "بادمجان" --budget 300000
+node <this skill's folder>/scripts/taste.mjs reset --user <id>
+```
+
+`show` prints the summary and `stale: true` when the learned part is missing or older than 14 days.
+
+## Learning from orders (first use, and whenever `stale` is true)
+
+1. Start an empty work file, e.g. `~/.zoodex/work/taste.jsonl`. After each call below, append one line
+   `{"tool": "<name>", "args": {…}, "result": <the tool's JSON result, unchanged>}`.
+2. `zoodex_orders` with `status: "history"`, paging with `offset` 0, 10, 20… (10 per page) up to about
+   50 orders or until `has_more` is false.
+3. `zoodex_order_details` for each of those orders (skip cancelled ones). This is optional but gives
+   the real dates and items; with only the list, learning still works from what the list shows.
+4. `zoodex_favorites` with `kind: "vendors"` and with `kind: "products"`.
+5. Run `learn`. It skips cancelled orders and grocery stores (supermarket, butcher, fruit…), which say
+   little about meal taste, weighs recent orders more (half weight after 120 days), and keeps the
+   explicit preferences. It keeps only dish and vendor names, counts, dates and item prices, and then
+   **deletes the work file** it read, because that holds raw order details (addresses, phone numbers).
+   If you ever pass `--keep-input`, delete the file yourself when done.
+6. Show a short summary: top dishes, favorite vendors, usual vendor types and typical item price. Ask
    the user to confirm it looks right.
-3. **Not logged in:** explain that taste can be learned from their order history after login
-   (`zoodex_login_start` → `zoodex_login_verify`). Meanwhile, collect preferences as a guest.
-4. Ask **one short question** covering:
-   - Foods or ingredients they love.
-   - Foods or ingredients they never want (dislikes and allergies).
-   - A per-item budget, if they have one.
 
-   Save the answers with `action: "set_preferences"` (`likes`, `dislikes`, `budget_toman`, `notes` for
-   diet or allergies). Store words in Persian where possible ("قارچ", "بادمجان", "تند"), because dish
-   names on Zoodex are Persian. Skip anything the user doesn't want to answer.
-
-After this, `zoodex_score_foods` refreshes the learned part automatically every 14 days. You don't
-need to rebuild it before every scoring.
+Then ask **one short question** (skip anything they don't want to answer): foods or ingredients they
+love, foods they never want, allergies, and a per-item budget. Save the answers with `prefs`.
 
 ## Editing
 
-- **"I don't like X" / "I'm allergic to X":** add X to `dislikes`. Items with X are excluded from
-  rankings. `set_preferences` replaces the whole list, so `view` first and send the merged list.
-- **"I love X":** add X to `likes`.
-- **"Never show me vendor V":** add its slug to `avoid_vendors`.
-- **"Price matters more to me" / "rating is all I care about":** set `weights`, e.g.
-  `{ "value": 0.3, "quality": 0.3, "taste": 0.25, "popularity": 0.15 }`. Weights are normalized to sum to 1.
-- **"Forget my taste":** `action: "reset"`. This clears this account's profile only.
-- **"What do you know about my taste?":** `action: "view"`.
+`prefs` adds to and removes from lists, so there is no need to resend the whole list. Lists are comma
+separated. Store words in Persian where possible ("قارچ", "بادمجان", "تند"), because dish names on
+Zoodex are Persian.
+
+| The user says | Command flags |
+|---|---|
+| "I don't like X" | `--add-dislikes X` (items with X are left out of rankings) |
+| "I'm allergic to X" | `--add-allergies X` (left out, like dislikes) and mention it in `--notes` |
+| "I love X" / "actually I like X now" | `--add-likes X` / `--remove-dislikes X` |
+| "Never show me vendor V" | `--add-avoid-vendors <slug>` (the slug from search or vendor results) |
+| "My budget is 300k per item" / "no budget" | `--budget 300000` / `--budget 0` |
+| "Price matters more to me" | `--weights value=0.3,quality=0.3,taste=0.25,popularity=0.15` (normalized to sum to 1) |
+| "Forget my taste" | `reset` (this account only) |
+| "What do you know about my taste?" | `show` |
 
 ## Privacy
 
-The profile is stored only on this machine, readable only by the user (file mode 0600). It contains
-dish and vendor names, never addresses or payment data. Don't copy it anywhere else.
+The profile stays on this machine and is readable only by the user. It holds dish and vendor names,
+counts, dates and prices, never addresses, phone numbers or payment data. Order calls are only kept in
+the work file until `learn` has read them. Don't copy it anywhere else, and don't use one person's profile for
+someone else.

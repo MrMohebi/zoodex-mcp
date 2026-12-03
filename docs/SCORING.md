@@ -2,9 +2,13 @@
 
 [English](#how-it-works) · [فارسی](#فرمول-امتیازدهی)
 
-`zoodex_score_foods` gives each dish a **0–100 score** you can audit. Each result comes with its
-component values, any penalties, and plain-language reasons. The formula lives in `src/scoring.ts`
-(pure functions) and is covered by `test/scoring.test.mjs`.
+The `zoodex-food-scoring` skill gives each dish a **0–100 score** you can audit. Each result comes with
+its component values, any penalties, and plain-language reasons. The Zoodex MCP server only returns
+data; the score is computed on your machine by
+[`skills/zoodex-food-scoring/scripts/score.mjs`](../skills/zoodex-food-scoring/scripts/score.mjs)
+(dependency-free Node, pure functions), covered by [`skills/scripts.test.mjs`](../skills/scripts.test.mjs).
+The assistant saves the tool results it collected (search, menu or deal sections, vendor details and
+reviews) and runs the script on them.
 
 ## How it works
 
@@ -15,18 +19,18 @@ score = 100 × (wq·Quality + wp·Popularity + wt·Taste + wv·Value) − penalt
 Default weights: **Quality 0.35, Popularity 0.20, Taste 0.30, Value 0.15**. Each user can change
 them; they are always normalized to sum to 1.
 
-### Signals available from the Zoodex API
+### Signals available from the Zoodex tools
 
 | Signal | Available? | Used as |
 |---|---|---|
-| Vendor rating + star distribution + number of ratings | yes | Quality |
-| Number of customer reviews per vendor | yes | Popularity (vendor part) |
-| Best-seller tag per dish (پرفروش, from the vendor menu) | yes | Popularity (dish part) |
+| Vendor rating + star distribution + number of ratings | yes (`zoodex_vendor_details`, `zoodex_vendor_reviews`) | Quality |
+| Number of customer reviews per vendor | yes (`zoodex_vendor_details`) | Popularity (vendor part) |
+| Best-seller tag per dish (پرفروش, from the vendor menu) | yes (`zoodex_vendor_menu`) | Popularity (dish part) |
 | Dish rating | field exists, almost always 0 | Quality (25% blend when present) |
 | Orders per dish or vendor | **not exposed** | Replaced by review count plus the best-seller tag, the closest public measures of how many people ordered. |
-| Restaurant courier out of range / temporarily closed | yes (own-courier quote from `v3/vendors/shipping`, `close_store_reason`) | Penalty or filter |
-| The user's own past orders (dishes, vendors, prices, dates) | yes, logged-in users | Taste |
-| Favorites, liked or disliked ingredients, budget | yes | Taste and penalties |
+| Restaurant courier out of range / temporarily closed | yes (`zoodex_vendor_details`: `delivery.in_range`, `close_store_reason`) | Penalty or filter |
+| The user's own past orders (dishes, vendors, prices, dates) | yes (`zoodex_orders`, `zoodex_order_details`) | Taste |
+| Favorites (`zoodex_favorites`); liked or disliked ingredients, allergies, budget (the local profile) | yes | Taste and penalties |
 | Price, discount, stock, open status | yes | Value and penalties |
 
 ### 1. Quality (Bayesian rating)
@@ -89,32 +93,32 @@ with "70% off" scores lower than a fairly priced item with 20% off. This case is
 
 | Rule | Effect |
 |---|---|
-| Contains a disliked ingredient | −40, and excluded by default |
+| Contains a disliked ingredient or an allergy | −40, and excluded by default |
 | Vendor on the user's avoid list | −40, and excluded by default |
 | Over the user's budget | −15 |
-| Vendor not open now (pre-order only) | −5 (or excluded with `only_open`) |
-| User needs delivery (`need_delivery`), the restaurant uses its own courier, and that courier's range doesn't reach the user | −15 |
+| Vendor not open now (pre-order only) | −5 (or excluded with `--only-open`) |
+| User needs delivery (`--need-delivery`), the restaurant uses its own courier, and that courier's range doesn't reach the user | −15 |
 | Vendor temporarily closed (`close_store_reason`) | excluded, since it can't take orders |
 | Grocery store in a meal ranking | excluded |
-| More than 2 results from one vendor | trimmed (`max_per_vendor`), so you compare places |
+| More than 2 results from one vendor | trimmed (`--max-per-vendor`), so you compare places |
 | Sponsored or ad position | ignored, gives no bonus |
 
 ### Per-user taste storage
 
-The taste profile is saved **per account, next to the session**:
+The taste profile is a file **on your machine**, one per Zoodex account, managed by
+[`skills/zoodex-taste-profile/scripts/taste.mjs`](../skills/zoodex-taste-profile/scripts/taste.mjs):
 
 ```
-~/.zoodex-mcp/session.json
-~/.zoodex-mcp/taste/<sha256(mobile)[:16]>.json   # logged-in account
-~/.zoodex-mcp/taste/guest.json                   # preferences given while logged out
+~/.zoodex/taste/<mobile or user id>.json
 ```
 
 How it gets built and kept:
-- A **new user**: the first `zoodex_score_foods` call builds the profile from their order history automatically.
-- After that it **refreshes every 14 days**.
-- Guest likes and dislikes carry over to the account on its first build.
-- Logging out keeps the profile, and switching accounts never mixes tastes.
-- Files are mode `0600`.
+- The assistant reads your account id from `zoodex_profile`.
+- **First use:** it fetches your order history (`zoodex_orders`, `zoodex_order_details`) and favorites
+  (`zoodex_favorites`), and the script learns from them.
+- The learned part is **refreshed when it is older than 14 days**. Your stated likes, dislikes,
+  allergies, budget and weights are kept across refreshes.
+- Accounts never mix, and nothing is stored on the server. The folder is mode `0700`, files `0600`.
 
 ## فرمول امتیازدهی
 
@@ -137,15 +141,15 @@ How it gets built and kept:
 - **ارزش**: ۶۵٪ از قیمت واقعی در مقایسه با میانه‌ی غذاهای مشابه، و ۳۵٪ از درصد تخفیف (حداکثر تا ۶۰٪).
   - پس «۷۰٪ تخفیف» روی قیمتی که بالا برده شده برنده نمی‌شود.
 - **جریمه‌ها**:
-  - ماده‌ی غذایی که دوست نداری، یا فروشگاهی که نمی‌خواهی: حذف می‌شود.
+  - ماده‌ی غذایی که دوست نداری یا به آن حساسیت داری، یا فروشگاهی که نمی‌خواهی: حذف می‌شود.
   - بالاتر از بودجه: ۱۵− امتیاز
   - فروشگاه بسته (فقط پیش‌سفارش): ۵− امتیاز
   - از هر فروشگاه حداکثر ۲ نتیجه نشان داده می‌شود.
   - تبلیغ و جایگاه اسپانسری هیچ امتیازی نمی‌دهد.
 
-**ذخیره‌ی سلیقه** کنار نشست و برای هر حساب جداگانه انجام می‌شود (`~/.zoodex-mcp/taste/`):
-- برای کاربر جدید، اولین بار به‌صورت خودکار از سفارش‌های قبلی‌اش ساخته می‌شود.
-- هر ۱۴ روز به‌روزرسانی می‌شود.
-- با خروج از حساب پاک نمی‌شود.
+**ذخیره‌ی سلیقه** روی کامپیوتر خودت و برای هر حساب جداگانه انجام می‌شود (`~/.zoodex/taste/`)، نه روی سرور:
+- بار اول از سفارش‌های قبلی و علاقه‌مندی‌هایت ساخته می‌شود.
+- اگر بیشتر از ۱۴ روز از ساختش گذشته باشد، دوباره ساخته می‌شود و علاقه‌ها، حساسیت‌ها و بودجه‌ای که گفته‌ای می‌ماند.
+- محاسبه‌ی امتیاز با اسکریپت `skills/zoodex-food-scoring/scripts/score.mjs` روی کامپیوتر خودت انجام می‌شود.
 
 </div>
