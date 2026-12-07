@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "zoodex": {
-      "command": "npx",
-      "args": ["-y", "github:MrMohebi/zoodex-mcp"]
+      "type": "http",
+      "url": "https://api.zoodex.ir/mcp"
     }
   }
 }

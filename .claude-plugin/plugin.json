@@ -1,7 +1,7 @@
 {
   "name": "zoodex",
-  "description": "Order food on Zoodex from Claude: search, best deals, cart, checkout, wallet top-up, orders, and fair personalized food scoring skills.",
-  "version": "0.8.3",
+  "description": "Skills for ordering on Zoodex from Claude: what to eat, best deals, groceries from a shopping-list photo, fair personalized food scoring and your taste profile. Connects to Zoodex's hosted MCP server (https://api.zoodex.ir/mcp).",
+  "version": "1.0.0",
   "author": {
     "name": "MrMohebi",
     "url": "https://github.com/MrMohebi"
@@ -13,8 +13,10 @@
     "zoodex",
     "food",
     "food-delivery",
+    "groceries",
     "iran",
     "mcp",
+    "skills",
     "recommendations"
   ]
 }
